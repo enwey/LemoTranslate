@@ -330,7 +330,6 @@
           <label for="engine" data-i18n="engineLabel">引擎选择</label>
           <select id="engine" class="select small">
             <option value="youdao" data-i18n="engYoudao">有道翻译（免费免密钥）</option>
-            <option value="microsoft" data-i18n="engMicrosoft">微软翻译（免费免密钥）</option>
             <option value="google" data-i18n="engGoogle">Google 翻译（免费）</option>
             <option value="youdao-official" data-i18n="engYoudaoOfficial">有道智云官方 API</option>
             <option value="mymemory" data-i18n="engMyMemory">MyMemory（备用）</option>
@@ -368,6 +367,11 @@
           <div class="stack-field">
             <label for="openaiModel" data-i18n="modelLabel">模型名称</label>
             <input type="text" id="openaiModel" class="text-input" placeholder="gpt-4o-mini" />
+          </div>
+          <div id="aiConfigHint" class="ai-config-hint hidden"></div>
+          <div class="ai-test-row">
+            <button type="button" id="testAiBtn" class="ai-test-btn" data-i18n="testAiBtn">测试连接</button>
+            <span id="testAiStatus" class="ai-test-status"></span>
           </div>
           <label class="toggle-row">
             <span data-i18n="smartAiRouting">智慧省 Token（普通句走免费，黑话/潜台词自动用 AI）</span>

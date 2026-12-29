@@ -121,7 +121,31 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   if (details?.reason === "install") {
     chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
   }
+
+  // Hot-inject updated content.js into already-open tabs so users don't need to manually refresh
+  if (details?.reason === "install" || details?.reason === "update") {
+    reinjectContentScriptsToOpenTabs();
+  }
 });
+
+async function reinjectContentScriptsToOpenTabs() {
+  if (!chrome.scripting?.executeScript || !chrome.tabs?.query) return;
+  try {
+    const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+    await Promise.allSettled(
+      tabs
+        .filter((tab) => tab.id && !tab.discarded)
+        .map((tab) =>
+          chrome.scripting.executeScript({
+            target: { tabId: tab.id, allFrames: true },
+            files: ["content.js"]
+          })
+        )
+    );
+  } catch {
+    // Ignore restricted pages or unavailable tabs
+  }
+}
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "sync" && changes.uiLanguage) {
@@ -216,6 +240,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     handleRewriteTone(message.payload)
       .then((res) => sendResponse({ ok: true, data: res }))
       .catch((err) => sendResponse({ ok: false, error: err?.message || "语气改写失败" }));
+    return true;
+  }
+
+  if (message?.type === "TEST_AI_CONNECTION") {
+    handleTestAiConnection(message.payload)
+      .then((res) => sendResponse({ ok: true, data: res }))
+      .catch((err) => sendResponse({ ok: false, error: err?.message || "连接测试失败" }));
     return true;
   }
 
@@ -342,15 +373,14 @@ async function handleRewriteTone({ text, tone = "formal" }) {
         ? "Rewrite into polite yet subtly sarcastic, witty British/corporate 'lemon-sour' English (courteous on the surface, playfully sharp underneath)."
         : "Rewrite into polished, polite, professional workplace English suitable for emails or clients.";
 
-    const endpoint = (settings.openaiEndpoint || "https://api.openai.com/v1/chat/completions").trim();
-    const model = (settings.openaiModel || "gpt-4o-mini").trim();
+    const { apiKey, endpoint, model } = normalizeOpenAIConfig(settings);
 
     try {
       const resp = await fetchWithTimeout(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${settings.openaiApiKey.trim()}`
+          "Authorization": `Bearer ${apiKey}`
         },
         body: JSON.stringify({
           model,
@@ -479,7 +509,18 @@ async function handleTranslate({ text, sourceLang = "auto", targetLang, engineOv
   } else if (effectiveEngine === "microsoft") {
     result = await translateWithMicrosoft(textForEngine, sourceLang, finalTarget);
   } else if (effectiveEngine === "openai") {
-    result = await translateWithOpenAI(cleaned, sourceLang, finalTarget, settings, pageContext);
+    try {
+      result = await translateWithOpenAI(cleaned, sourceLang, finalTarget, settings, pageContext);
+    } catch (aiErr) {
+      // If AI was only auto-selected by smart routing (not forced by user), fall back smoothly to free engine
+      if (!forceAi && settings.smartAiRouting !== false) {
+        const fallbackText = roughSrc !== finalTarget ? preprocessAcronymsForTranslation(cleaned) : cleaned;
+        result = await translateWithYoudaoFree(fallbackText, sourceLang, finalTarget);
+        effectiveEngine = result.engine || "youdao";
+      } else {
+        throw aiErr;
+      }
+    }
   } else if (effectiveEngine === "mymemory") {
     result = await translateWithMyMemory(textForEngine, sourceLang, finalTarget);
   } else {
@@ -1283,14 +1324,15 @@ async function buildExplanation(text, result, settings) {
   if (settings.engine === "openai" && settings.openaiApiKey) {
     try {
       const langPrompt = isEn ? "English" : isZhTW ? "Traditional Chinese" : "Simplified Chinese";
-      const aiRes = await fetchWithTimeout(settings.openaiEndpoint || "https://api.openai.com/v1/chat/completions", {
+      const aiCfg = normalizeOpenAIConfig(settings);
+      const aiRes = await fetchWithTimeout(aiCfg.endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${settings.openaiApiKey.trim()}`
+          "Authorization": `Bearer ${aiCfg.apiKey}`
         },
         body: JSON.stringify({
-          model: settings.openaiModel || "gpt-4o-mini",
+          model: aiCfg.model,
           temperature: 0.3,
           messages: [
             {
@@ -1736,7 +1778,17 @@ function mapMicrosoftLang(code) {
 }
 
 async function translateWithMicrosoft(text, sourceLang, targetLang) {
-  const token = await getMicrosoftEdgeToken();
+  let token;
+  try {
+    token = await getMicrosoftEdgeToken();
+  } catch {
+    // Microsoft Edge free auth endpoint occasionally returns 404; seamlessly fall back to Google -> Youdao
+    try {
+      return await translateWithGoogle(text, sourceLang, targetLang);
+    } catch {
+      return await translateWithYoudaoFree(text, sourceLang, targetLang);
+    }
+  }
   const params = new URLSearchParams({
     "api-version": "3.0",
     to: mapMicrosoftLang(targetLang)
@@ -1865,10 +1917,111 @@ async function translateWithMyMemory(text, sourceLang, targetLang) {
   };
 }
 
+function normalizeOpenAIConfig(raw) {
+  let apiKey = String(raw?.openaiApiKey || "").trim();
+  // Strip accidental surrounding quotes or leading "Bearer "
+  apiKey = apiKey.replace(/^["']+|["']+$/g, "").replace(/^bearer\s+/i, "").trim();
+
+  let endpoint = String(raw?.openaiEndpoint || "").trim() || "https://api.openai.com/v1/chat/completions";
+  let model = String(raw?.openaiModel || "").trim() || "gpt-4o-mini";
+
+  const isDefaultOpenAI = /^https?:\/\/api\.openai\.com(\/|$)/i.test(endpoint);
+
+  // Auto-correct obvious provider key prefix mismatch when endpoint is still default OpenAI
+  if (isDefaultOpenAI && apiKey.startsWith("AIza")) {
+    endpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+    if (/^gpt-/i.test(model)) model = "gemini-2.5-flash";
+  } else if (isDefaultOpenAI && apiKey.startsWith("gsk_")) {
+    endpoint = "https://api.groq.com/openai/v1/chat/completions";
+    if (/^gpt-/i.test(model)) model = "llama-3.3-70b-versatile";
+  }
+
+  // Normalize incomplete base URLs (e.g. https://api.deepseek.com or https://api.deepseek.com/v1)
+  endpoint = endpoint.replace(/\/+$/, "");
+  if (!/\/chat\/completions$/i.test(endpoint)) {
+    if (/\/(v\d+|openai)$/i.test(endpoint)) {
+      endpoint = `${endpoint}/chat/completions`;
+    } else if (/^https?:\/\/[^/]+$/i.test(endpoint)) {
+      endpoint = `${endpoint}/v1/chat/completions`;
+    }
+  }
+
+  return { apiKey, endpoint, model };
+}
+
+function formatAiError(status, errText, endpoint, model) {
+  const lower = (errText || "").toLowerCase();
+  const isOpenAiHost = /api\.openai\.com/i.test(endpoint);
+  const isDeepSeekHost = /deepseek\.com/i.test(endpoint);
+
+  if (status === 401) {
+    if (isOpenAiHost) {
+      return "API Key 认证失败 (401)：请检查 Key 是否正确；如果你填的是 DeepSeek / 硅基流动 / Gemini 的 Key，请先在设置中点对应快捷按钮切换接口地址与模型";
+    }
+    return "API Key 认证失败 (401)：请检查 API Key 是否正确或已过期";
+  }
+  if (status === 402 || lower.includes("insufficient") || lower.includes("balance")) {
+    return "API 账户余额不足 (402)：请充值后重试，或先切回免费翻译引擎";
+  }
+  if (status === 404 || lower.includes("model_not_found") || lower.includes("does not exist")) {
+    if (isDeepSeekHost && !/deepseek/i.test(model)) {
+      return `模型名称与 DeepSeek 接口不匹配 (404)：当前模型为 ${model}，请改为 deepseek-chat`;
+    }
+    return `接口地址或模型名称不存在 (404)：请检查 Endpoint 与模型名 (${model})`;
+  }
+  if (status === 429) {
+    return "API 请求频率超限或额度不足 (429)：请稍后再试";
+  }
+  return `AI 翻译请求失败 (${status})${errText ? ": " + errText.slice(0, 100) : ""}`;
+}
+
+async function handleTestAiConnection(payload) {
+  const cfg = normalizeOpenAIConfig(payload || {});
+  if (!cfg.apiKey) {
+    throw new Error("请先填写 API Key");
+  }
+  const t0 = Date.now();
+  let response;
+  try {
+    response = await fetchWithTimeout(cfg.endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${cfg.apiKey}`
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        max_tokens: 5,
+        temperature: 0,
+        messages: [{ role: "user", content: "Reply OK" }]
+      })
+    }, 10000);
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("连接超时 (10s)，请检查网络或代理设置");
+    }
+    throw new Error(`无法连接到接口：${err?.message || "网络错误"}`);
+  }
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(formatAiError(response.status, errText, cfg.endpoint, cfg.model));
+  }
+
+  const data = await safeParseJson(response, "AI 连接测试");
+  if (!data?.choices?.[0]?.message) {
+    throw new Error("接口返回格式异常，请确认其兼容 OpenAI Chat Completions 接口");
+  }
+
+  return {
+    latencyMs: Date.now() - t0,
+    endpoint: cfg.endpoint,
+    model: cfg.model
+  };
+}
+
 async function translateWithOpenAI(text, sourceLang, targetLang, settings, pageContext = "") {
-  const apiKey = (settings.openaiApiKey || "").trim();
-  const endpoint = (settings.openaiEndpoint || "https://api.openai.com/v1/chat/completions").trim();
-  const model = (settings.openaiModel || "gpt-4o-mini").trim();
+  const { apiKey, endpoint, model } = normalizeOpenAIConfig(settings);
 
   if (!apiKey) {
     throw new Error("尚未填写 API Key，请在设置中填写，或切换回免费翻译引擎");
@@ -1880,36 +2033,44 @@ async function translateWithOpenAI(text, sourceLang, targetLang, settings, pageC
     : "";
   const contextLine = pageContext ? `\nPage context (for domain accuracy only, do not translate this): ${pageContext}` : "";
 
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.3,
-      messages: [
-        {
-          role: "system",
-          content: [
-            "You are a native-level, culturally fluent translator.",
-            "Translate accurately and idiomatically into natural everyday language — avoid stiff literal 'translationese'.",
-            "Automatically understand typos, omitted words, internet slang, Twitter/X memes, crypto/Web3 jargon, tech/GitHub abbreviations, and workplace tone, and render them into authentic equivalent expressions in the target language.",
-            "Preserve original tone, emotion, and line breaks. Output ONLY the translated text without explanations or surrounding quotes."
-          ].join(" ")
-        },
-        {
-          role: "user",
-          content: `Translate ${sourceHint}into ${targetName}:${contextLine}\n\n${text}`
-        }
-      ]
-    })
-  });
+  let response;
+  try {
+    response = await fetchWithTimeout(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.3,
+        messages: [
+          {
+            role: "system",
+            content: [
+              "You are a native-level, culturally fluent translator.",
+              "Translate accurately and idiomatically into natural everyday language — avoid stiff literal 'translationese'.",
+              "Automatically understand typos, omitted words, internet slang, Twitter/X memes, crypto/Web3 jargon, tech/GitHub abbreviations, and workplace tone, and render them into authentic equivalent expressions in the target language.",
+              "Preserve original tone, emotion, and line breaks. Output ONLY the translated text without explanations or surrounding quotes."
+            ].join(" ")
+          },
+          {
+            role: "user",
+            content: `Translate ${sourceHint}into ${targetName}:${contextLine}\n\n${text}`
+          }
+        ]
+      })
+    }, 18000);
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("AI 翻译请求超时 (18s)，请检查网络或代理设置");
+    }
+    throw new Error(`AI 接口连接失败：${err?.message || "网络错误"}`);
+  }
 
   if (!response.ok) {
     const errText = await response.text().catch(() => "");
-    throw new Error(`AI 翻譯請求失敗 (${response.status})${errText ? ": " + errText.slice(0, 120) : ""}`);
+    throw new Error(formatAiError(response.status, errText, endpoint, model));
   }
 
   const data = await safeParseJson(response, "AI 翻譯");

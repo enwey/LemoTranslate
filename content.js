@@ -4,8 +4,28 @@
 // 2. 輸入框即時翻譯 (In-page input/textarea/contenteditable translation via Triple-Space or Alt+T)
 
 (() => {
-  if (window.__QUICK_TRANSLATE_LOADED__) return;
+  // Support clean hot re-injection when the extension is updated/reloaded without refreshing tabs
+  if (typeof window.__LEMON_TRANSLATE_CLEANUP__ === "function") {
+    try {
+      window.__LEMON_TRANSLATE_CLEANUP__();
+    } catch {
+      // ignore cleanup error from previous context
+    }
+  }
+  const staleHost = document.getElementById("quicktranslate-shadow-host");
+  if (staleHost) staleHost.remove();
+
   window.__QUICK_TRANSLATE_LOADED__ = true;
+  const instanceAbort = new AbortController();
+  const listenerSignal = instanceAbort.signal;
+
+  function isExtensionContextValid() {
+    try {
+      return Boolean(chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  }
 
   function detectSystemTargetLang() {
     try {
@@ -471,6 +491,20 @@
   host.id = "quicktranslate-shadow-host";
   host.style.cssText = "all: initial; position: fixed; top: 0; left: 0; z-index: 2147483647; pointer-events: none;";
   document.documentElement.appendChild(host);
+
+  window.__LEMON_TRANSLATE_CLEANUP__ = () => {
+    try {
+      if (typeof stopPageTranslation === "function") stopPageTranslation();
+    } catch {
+      // ignore
+    }
+    try {
+      instanceAbort.abort();
+    } catch {
+      // ignore
+    }
+    host.remove();
+  };
 
   const shadow = host.attachShadow({ mode: "open" });
 
@@ -2508,7 +2542,7 @@
     if (isTriggerVisible) {
       updateLemonEyes(e.clientX, e.clientY);
     }
-  }, { passive: true });
+  }, { passive: true, signal: listenerSignal });
 
   function showTriggerAt(x, y, mouseX, mouseY) {
     if (triggerInTimer) {
@@ -3327,6 +3361,7 @@
 
   // Feature 8: Double-Click Single Word Mini Bubble (0 Token)
   document.addEventListener("dblclick", (e) => {
+    if (!isExtensionContextValid()) return;
     if (!settings.enabledDblClickBubble || !settings.enabledSelection) return;
     if (e.composedPath().includes(host)) return;
     const active = document.activeElement;
@@ -3380,6 +3415,7 @@
 
   // Listen for mouseup to detect text selection
   document.addEventListener("mouseup", (e) => {
+    if (!isExtensionContextValid()) return;
     // Ignore clicks inside our own shadow UI
     if (e.composedPath().includes(host)) return;
 
@@ -3543,18 +3579,26 @@
         const makeToneBtn = (toneKey, label) => ({
           label,
           onClick: () => {
+            if (!isExtensionContextValid()) {
+              showToast(t.disconnected, { duration: 2600 });
+              return;
+            }
             showToast(t.toneRewriting, { duration: 0 });
-            chrome.runtime.sendMessage({
-              type: "REWRITE_TONE",
-              payload: { text: getEditableText(el), tone: toneKey }
-            }, (rwResp) => {
-              if (!chrome.runtime.lastError && rwResp?.ok && rwResp.data?.text) {
-                setEditableText(el, rwResp.data.text);
-                showToast(`${t.toneDone} (${label})`, { duration: 3200, undoTarget: el });
-              } else {
-                showToast(t.failed, { duration: 2200, undoTarget: el });
-              }
-            });
+            try {
+              chrome.runtime.sendMessage({
+                type: "REWRITE_TONE",
+                payload: { text: getEditableText(el), tone: toneKey }
+              }, (rwResp) => {
+                if (!chrome.runtime.lastError && rwResp?.ok && rwResp.data?.text) {
+                  setEditableText(el, rwResp.data.text);
+                  showToast(`${t.toneDone} (${label})`, { duration: 3200, undoTarget: el });
+                } else {
+                  showToast(rwResp?.error || t.failed, { duration: 2400, undoTarget: el });
+                }
+              });
+            } catch {
+              showToast(t.disconnected, { duration: 2600 });
+            }
           }
         });
 
@@ -3590,6 +3634,7 @@
   let lastSpaceTarget = null;
 
   document.addEventListener("keydown", (e) => {
+    if (!isExtensionContextValid()) return;
     if (!settings.enabledInputTranslate) return;
     if (e.composedPath().includes(host)) return;
 
@@ -4685,21 +4730,29 @@
 
           hwFav.addEventListener("click", (e) => {
             e.stopPropagation();
-            chrome.runtime.sendMessage({
-              type: "TOGGLE_FAVORITE",
-              payload: {
-                source: word,
-                translation: resForActions.translatedText,
-                phonetic: resForActions.phonetic || "",
-                explanation: resForActions.explanation || null,
-                explanationSummary: buildExplanationSummary(resForActions.explanation),
-                sourceLang: resForActions.detectedLang || "en",
-                targetLang: favTargetLang
-              }
-            }, (resp) => {
-              if (chrome.runtime.lastError || !resp?.ok) return;
-              applyHwFavState(Boolean(resp.data?.favorited));
-            });
+            if (!isExtensionContextValid()) {
+              showToast(t.disconnected, { duration: 2600 });
+              return;
+            }
+            try {
+              chrome.runtime.sendMessage({
+                type: "TOGGLE_FAVORITE",
+                payload: {
+                  source: word,
+                  translation: resForActions.translatedText,
+                  phonetic: resForActions.phonetic || "",
+                  explanation: resForActions.explanation || null,
+                  explanationSummary: buildExplanationSummary(resForActions.explanation),
+                  sourceLang: resForActions.detectedLang || "en",
+                  targetLang: favTargetLang
+                }
+              }, (resp) => {
+                if (chrome.runtime.lastError || !resp?.ok) return;
+                applyHwFavState(Boolean(resp.data?.favorited));
+              });
+            } catch {
+              showToast(t.disconnected, { duration: 2600 });
+            }
           });
         }
       }

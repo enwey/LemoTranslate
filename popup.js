@@ -107,6 +107,9 @@ const I18N = {
     engMyMemory: "MyMemory（备用）",
     engOpenAI: "OpenAI 兼容 API",
     modelLabel: "模型名称",
+    testAiBtn: "测试连接",
+    testAiTesting: "测试中...",
+    testAiOk: "✓ 连接成功",
     smartAiRouting: "智慧省 Token（普通句走免费，黑话/潜台词自动用 AI）",
     saved: "✓ 设置已自动保存",
     engines: {
@@ -192,6 +195,9 @@ const I18N = {
     engMyMemory: "MyMemory（備用）",
     engOpenAI: "OpenAI 相容 API",
     modelLabel: "模型名稱",
+    testAiBtn: "測試連線",
+    testAiTesting: "測試中...",
+    testAiOk: "✓ 連線成功",
     smartAiRouting: "智慧省 Token（普通句走免費，黑話/潛台詞自動用 AI）",
     saved: "✓ 設定已自動儲存",
     engines: {
@@ -277,6 +283,9 @@ const I18N = {
     engMyMemory: "MyMemory (Fallback)",
     engOpenAI: "OpenAI-Compatible API",
     modelLabel: "Model",
+    testAiBtn: "Test Connection",
+    testAiTesting: "Testing...",
+    testAiOk: "✓ Connected",
     smartAiRouting: "Smart token-saver (free for normal text, AI for slang/subtext)",
     saved: "✓ Settings saved",
     engines: {
@@ -974,16 +983,108 @@ const AI_PRESETS = {
   }
 };
 
+const aiConfigHintEl = document.getElementById("aiConfigHint");
+const testAiBtn = document.getElementById("testAiBtn");
+const testAiStatusEl = document.getElementById("testAiStatus");
+
+function syncPresetHighlight() {
+  const ep = (settingInputs.openaiEndpoint.value || "").trim().toLowerCase();
+  document.querySelectorAll(".preset-chip").forEach((btn) => {
+    const preset = AI_PRESETS[btn.dataset.preset];
+    const matchHost = preset?.endpoint ? new URL(preset.endpoint).hostname : "";
+    btn.classList.toggle("active", Boolean(matchHost && ep.includes(matchHost)));
+  });
+}
+
+function validateAiConfigUi(autoSwitchedName = "") {
+  if (!aiConfigHintEl) return;
+  const ep = (settingInputs.openaiEndpoint.value || "").trim().toLowerCase();
+  const model = (settingInputs.openaiModel.value || "").trim();
+  const key = (settingInputs.openaiApiKey.value || "").trim();
+
+  if (autoSwitchedName) {
+    aiConfigHintEl.textContent = currentUiLocale === "en"
+      ? `Detected ${autoSwitchedName} key — auto-switched Endpoint & Model.`
+      : `已自动识别为 ${autoSwitchedName} Key，并为你切换好接口地址与模型。`;
+    aiConfigHintEl.className = "ai-config-hint info";
+    return;
+  }
+
+  let warn = "";
+  if (ep.includes("deepseek.com") && model && !/deepseek/i.test(model)) {
+    warn = currentUiLocale === "en"
+      ? `Endpoint is DeepSeek, but model "${model}" doesn't match. Try "deepseek-chat".`
+      : `当前接口是 DeepSeek，但模型名「${model}」不匹配，建议改为 deepseek-chat。`;
+  } else if (ep.includes("api.openai.com") && model && /^(deepseek|gemini|qwen|llama)/i.test(model)) {
+    warn = currentUiLocale === "en"
+      ? `Endpoint is OpenAI, but model "${model}" belongs to another provider. Click the preset chip above.`
+      : `当前接口是 OpenAI，但模型名「${model}」属于其他平台，请点击上方对应快捷按钮。`;
+  } else if (ep.includes("generativelanguage.googleapis.com") && model && !/gemini/i.test(model)) {
+    warn = currentUiLocale === "en"
+      ? `Endpoint is Gemini, but model "${model}" doesn't match. Try "gemini-2.5-flash".`
+      : `当前接口是 Gemini，但模型名「${model}」不匹配，建议改为 gemini-2.5-flash。`;
+  } else if (ep.includes("api.openai.com") && key && /^sk-[a-f0-9]{32}$/i.test(key)) {
+    warn = currentUiLocale === "en"
+      ? `This looks like a DeepSeek key (32-char hex). If it's DeepSeek, click the DeepSeek preset above.`
+      : `检测到你填写的 Key 格式类似 DeepSeek（32位十六进制），如果是 DeepSeek 请先点上方「DeepSeek」快捷按钮。`;
+  }
+
+  if (warn) {
+    aiConfigHintEl.textContent = warn;
+    aiConfigHintEl.className = "ai-config-hint";
+  } else {
+    aiConfigHintEl.textContent = "";
+    aiConfigHintEl.className = "ai-config-hint hidden";
+  }
+}
+
 document.querySelectorAll(".preset-chip").forEach((btn) => {
   btn.addEventListener("click", () => {
     const preset = AI_PRESETS[btn.dataset.preset];
     if (!preset) return;
     settingInputs.openaiEndpoint.value = preset.endpoint;
     settingInputs.openaiModel.value = preset.model;
+    syncPresetHighlight();
+    validateAiConfigUi();
+    if (testAiStatusEl) {
+      testAiStatusEl.textContent = "";
+      testAiStatusEl.className = "ai-test-status";
+    }
     saveSettings();
     settingInputs.openaiApiKey.focus();
   });
 });
+
+if (testAiBtn) {
+  testAiBtn.addEventListener("click", async () => {
+    await saveSettings();
+    testAiBtn.disabled = true;
+    testAiStatusEl.className = "ai-test-status";
+    testAiStatusEl.textContent = t.testAiTesting || "测试中...";
+    try {
+      const resp = await chrome.runtime.sendMessage({
+        type: "TEST_AI_CONNECTION",
+        payload: {
+          openaiEndpoint: settingInputs.openaiEndpoint.value.trim(),
+          openaiApiKey: settingInputs.openaiApiKey.value.trim(),
+          openaiModel: settingInputs.openaiModel.value.trim()
+        }
+      });
+      if (resp?.ok) {
+        testAiStatusEl.className = "ai-test-status ok";
+        testAiStatusEl.textContent = `${t.testAiOk || "✓ 连接成功"} (${resp.data?.latencyMs || 0}ms)`;
+      } else {
+        testAiStatusEl.className = "ai-test-status err";
+        testAiStatusEl.textContent = resp?.error || "连接失败";
+      }
+    } catch (err) {
+      testAiStatusEl.className = "ai-test-status err";
+      testAiStatusEl.textContent = err?.message || "连接失败";
+    } finally {
+      testAiBtn.disabled = false;
+    }
+  });
+}
 
 document.getElementById("openWelcomeBtn")?.addEventListener("click", () => {
   chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
@@ -1060,7 +1161,7 @@ async function init() {
     settingInputs.inputTriggerTripleSpace.checked = Boolean(s.inputTriggerTripleSpace);
     settingInputs.inputTriggerAltT.checked = Boolean(s.inputTriggerAltT);
     settingInputs.inputTargetLang.value = s.inputTargetLang || (SYSTEM_TARGET_LANG === "en" ? "zh-CN" : "en");
-    settingInputs.engine.value = s.engine || "youdao";
+    settingInputs.engine.value = (s.engine === "microsoft" ? "youdao" : s.engine) || "youdao";
     settingInputs.youdaoAppKey.value = s.youdaoAppKey || "";
     settingInputs.youdaoAppSecret.value = s.youdaoAppSecret || "";
     settingInputs.openaiEndpoint.value = s.openaiEndpoint || "https://api.openai.com/v1/chat/completions";
@@ -1071,17 +1172,51 @@ async function init() {
     // Sync popup default target lang with selection target lang
     targetLangEl.value = s.selectionTargetLang || SYSTEM_TARGET_LANG;
     toggleEngineFields();
+    syncPresetHighlight();
+    validateAiConfigUi();
   }
 
-  for (const el of Object.values(settingInputs)) {
+  let textSaveTimer = null;
+  const textFieldKeys = new Set(["youdaoAppKey", "youdaoAppSecret", "openaiEndpoint", "openaiApiKey", "openaiModel"]);
+
+  for (const [key, el] of Object.entries(settingInputs)) {
     el.addEventListener("change", () => {
       if (el === settingInputs.engine) toggleEngineFields();
       if (el === settingInputs.uiLanguage) {
         applyI18n(settingInputs.uiLanguage.value);
         updateCharCount();
       }
+      syncPresetHighlight();
+      validateAiConfigUi();
       saveSettings();
     });
+
+    if (textFieldKeys.has(key)) {
+      el.addEventListener("input", () => {
+        // Auto-detect Gemini / Groq keys if endpoint is still default OpenAI
+        let autoSwitched = "";
+        if (el === settingInputs.openaiApiKey) {
+          const val = el.value.trim();
+          const curEp = settingInputs.openaiEndpoint.value.trim();
+          const isDefaultEp = !curEp || /^https?:\/\/api\.openai\.com(\/|$)/i.test(curEp);
+          if (isDefaultEp && val.startsWith("AIza")) {
+            settingInputs.openaiEndpoint.value = AI_PRESETS.gemini.endpoint;
+            settingInputs.openaiModel.value = AI_PRESETS.gemini.model;
+            autoSwitched = "Gemini";
+          } else if (isDefaultEp && val.startsWith("gsk_")) {
+            settingInputs.openaiEndpoint.value = AI_PRESETS.groq.endpoint;
+            settingInputs.openaiModel.value = AI_PRESETS.groq.model;
+            autoSwitched = "Groq";
+          }
+        }
+        syncPresetHighlight();
+        validateAiConfigUi(autoSwitched);
+        if (textSaveTimer) clearTimeout(textSaveTimer);
+        textSaveTimer = setTimeout(() => {
+          saveSettings();
+        }, 300);
+      });
+    }
   }
 
   loadVitaminStats();
