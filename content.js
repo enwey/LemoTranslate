@@ -2915,10 +2915,15 @@
 
   async function generateShareCardImage() {
     if (!currentSelectionText || !currentTranslatedText) return;
-    const W = 720;
-    const pad = 42;
-    const innerW = W - pad * 2;
+    const W = 760;
+    const cardMargin = 28;
+    const cardX = cardMargin;
+    const cardY = cardMargin;
+    const cardW = W - cardMargin * 2;
+    const padX = cardX + 34;
+    const innerW = cardW - 68;
     const scale = 2;
+    const fontFamily = "'PingFang SC', 'Microsoft JhengHei', 'Segoe UI', -apple-system, sans-serif";
 
     // Load actual brand logo (matches current mood expression!)
     const logoSrc = brandAvatarImgEl?.src || LEMON_ICON_URL;
@@ -2926,24 +2931,43 @@
 
     const tempCanvas = document.createElement("canvas");
     const tCtx = tempCanvas.getContext("2d");
-    tCtx.font = "500 22px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-    const srcLines = wrapCanvasText(tCtx, currentSelectionText.slice(0, 220), innerW - 32).slice(0, 5);
-    tCtx.font = "700 28px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-    const tgtLines = wrapCanvasText(tCtx, currentTranslatedText.slice(0, 260), innerW).slice(0, 6);
 
-    const extraText = currentSubtext
-      ? `🍋 ${t.subtextTitle} (${currentSubtext.tag})：${currentSubtext.meaning}`
-      : (currentSlang.length > 0
-          ? `🔍 ${currentSlang.map((s) => `${s.term} (${s.expand})：${s.meaning}`).join("  ")}`
-          : "");
-    tCtx.font = "500 20px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-    const extraLines = extraText ? wrapCanvasText(tCtx, extraText, innerW - 32).slice(0, 4) : [];
+    tCtx.font = `500 20px ${fontFamily}`;
+    const srcLines = wrapCanvasText(tCtx, currentSelectionText.slice(0, 240), innerW - 44).slice(0, 5);
 
-    const srcBoxH = srcLines.length * 32 + 30;
-    const tgtH = tgtLines.length * 40;
-    const extraBoxH = extraLines.length > 0 ? extraLines.length * 30 + 28 : 0;
-    const footerH = 126;
-    const H = 104 + srcBoxH + 26 + tgtH + (extraBoxH ? 24 + extraBoxH : 0) + footerH;
+    tCtx.font = `700 27px ${fontFamily}`;
+    const tgtLines = wrapCanvasText(tCtx, currentTranslatedText.slice(0, 280), innerW - 4).slice(0, 6);
+
+    // Extra insight callout: Subtext > Slang > Study Note
+    let insightKind = "";
+    let insightTitle = "";
+    let insightBody = "";
+    if (currentSubtext) {
+      insightKind = "subtext";
+      insightTitle = `${t.subtextTitle} · ${currentSubtext.tag}`;
+      insightBody = currentSubtext.meaning || "";
+    } else if (currentSlang.length > 0) {
+      insightKind = "slang";
+      insightTitle = t.slangTitle;
+      insightBody = currentSlang.map((s) => `${s.term} (${s.expand})：${s.meaning}`).join("  ");
+    } else if (currentExplanation && currentExplanation.note) {
+      insightKind = "explain";
+      insightTitle = t.explainTitle;
+      insightBody = currentExplanation.note;
+    }
+
+    tCtx.font = `500 17.5px ${fontFamily}`;
+    const insightLines = insightBody ? wrapCanvasText(tCtx, insightBody, innerW - 42).slice(0, 3) : [];
+
+    const hasPhonetic = Boolean(currentPhonetic && currentPhonetic.trim());
+    const headerH = 82;
+    const srcBoxH = srcLines.length * 30 + (hasPhonetic ? 58 : 34);
+    const tgtBlockH = 26 + tgtLines.length * 40;
+    const insightBoxH = insightLines.length > 0 ? 44 + insightLines.length * 26 + 14 : 0;
+    const footerH = 116;
+
+    const cardH = headerH + srcBoxH + 26 + tgtBlockH + (insightBoxH ? 22 + insightBoxH : 0) + 28 + footerH;
+    const H = cardH + cardMargin * 2;
 
     const canvas = document.createElement("canvas");
     canvas.width = W * scale;
@@ -2951,124 +2975,284 @@
     const ctx = canvas.getContext("2d");
     ctx.scale(scale, scale);
 
-    // Warm cream gradient background
-    const bg = ctx.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, "#FFFDF5");
-    bg.addColorStop(1, "#FEF9C3");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
-
-    // Inner white rounded card
     const drawRoundRect = (x, y, w, h, r) => {
+      const rr = Math.min(r, w / 2, h / 2);
       ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.arcTo(x + w, y, x + w, y + h, r);
-      ctx.arcTo(x + w, y + h, x, y + h, r);
-      ctx.arcTo(x, y + h, x, y, r);
-      ctx.arcTo(x, y, x + w, y, r);
+      ctx.moveTo(x + rr, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rr);
+      ctx.arcTo(x + w, y + h, x, y + h, rr);
+      ctx.arcTo(x, y + h, x, y, rr);
+      ctx.arcTo(x, y, x + w, y, rr);
       ctx.closePath();
     };
 
-    drawRoundRect(20, 20, W - 40, H - 40, 24);
+    // 1. Rich Atmospheric Mesh Gradient Background
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#FEF9C3");
+    bg.addColorStop(0.45, "#FFFDF5");
+    bg.addColorStop(0.78, "#ECFDF5");
+    bg.addColorStop(1, "#EEF2FF");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Decorative soft glowing radial bokeh orbs
+    const drawOrb = (cx, cy, r, c0, c1) => {
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, c0);
+      g.addColorStop(1, c1);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawOrb(90, 70, 210, "rgba(250, 204, 21, 0.34)", "rgba(250, 204, 21, 0)");
+    drawOrb(W - 60, 110, 200, "rgba(74, 222, 128, 0.22)", "rgba(74, 222, 128, 0)");
+    drawOrb(W - 90, H - 60, 230, "rgba(99, 102, 241, 0.20)", "rgba(99, 102, 241, 0)");
+
+    // Subtle decorative dot pattern in top-right & bottom-left corners
+    ctx.fillStyle = "rgba(180, 83, 9, 0.08)";
+    for (let dx = 0; dx < 5; dx++) {
+      for (let dy = 0; dy < 4; dy++) {
+        ctx.beginPath();
+        ctx.arc(W - 18 - dx * 12, 16 + dy * 12, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2. Floating Main White Card with Soft Layered Shadow
+    ctx.save();
+    ctx.shadowColor = "rgba(15, 23, 42, 0.11)";
+    ctx.shadowBlur = 32;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 12;
+    drawRoundRect(cardX, cardY, cardW, cardH, 24);
     ctx.fillStyle = "#FFFFFF";
     ctx.fill();
-    ctx.strokeStyle = "#FDE68A";
-    ctx.lineWidth = 2;
+    ctx.restore();
+
+    // Clip card interior for top accent ribbon & cream footer band
+    ctx.save();
+    drawRoundRect(cardX, cardY, cardW, cardH, 24);
+    ctx.clip();
+
+    // Top 5px signature brand gradient ribbon (Lemon -> Leaf -> Indigo)
+    const ribbon = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY);
+    ribbon.addColorStop(0, "#FACC15");
+    ribbon.addColorStop(0.5, "#4ADE80");
+    ribbon.addColorStop(1, "#6366F1");
+    ctx.fillStyle = ribbon;
+    ctx.fillRect(cardX, cardY, cardW, 5);
+
+    // Cream footer band background inside bottom of card
+    const footerTop = cardY + cardH - footerH;
+    const footerBg = ctx.createLinearGradient(cardX, footerTop, cardX + cardW, cardY + cardH);
+    footerBg.addColorStop(0, "#FFFDF4");
+    footerBg.addColorStop(1, "#FEFCE8");
+    ctx.fillStyle = footerBg;
+    ctx.fillRect(cardX, footerTop, cardW, footerH);
+
+    // Subtle divider above footer band
+    ctx.beginPath();
+    ctx.moveTo(cardX, footerTop);
+    ctx.lineTo(cardX + cardW, footerTop);
+    ctx.strokeStyle = "#FEF08A";
+    ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Header with real brand logo image
-    if (logoImg) {
-      ctx.save();
-      drawRoundRect(pad, 42, 34, 34, 9);
-      ctx.clip();
-      ctx.drawImage(logoImg, pad, 42, 34, 34);
-      ctx.restore();
-      drawRoundRect(pad, 42, 34, 34, 9);
-      ctx.strokeStyle = "#FDE68A";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+    ctx.restore();
 
-      ctx.font = "700 22px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-      ctx.fillStyle = "#0F172A";
-      ctx.fillText(t.brandName, pad + 44, 67);
-    } else {
-      ctx.font = "700 22px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-      ctx.fillStyle = "#0F172A";
-      ctx.fillText(t.brandName, pad, 67);
-    }
-
-    // Source box
-    let y = 94;
-    drawRoundRect(pad, y, innerW, srcBoxH, 14);
-    ctx.fillStyle = "#F8FAFC";
-    ctx.fill();
-    ctx.font = "500 22px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-    ctx.fillStyle = "#475569";
-    srcLines.forEach((line, i) => {
-      ctx.fillText(line, pad + 16, y + 34 + i * 32);
-    });
-    y += srcBoxH + 34;
-
-    // Translation text
-    ctx.font = "700 28px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-    ctx.fillStyle = "#0F172A";
-    tgtLines.forEach((line, i) => {
-      ctx.fillText(line, pad, y + 18 + i * 40);
-    });
-    y += tgtH + 14;
-
-    // Optional Subtext / Slang highlight box
-    if (extraBoxH > 0) {
-      drawRoundRect(pad, y, innerW, extraBoxH, 14);
-      ctx.fillStyle = currentSubtext ? "#FFF7ED" : "#ECFDF5";
-      ctx.fill();
-      ctx.strokeStyle = currentSubtext ? "#FED7AA" : "#A7F3D0";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.font = "500 20px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-      ctx.fillStyle = currentSubtext ? "#9A3412" : "#065F46";
-      extraLines.forEach((line, i) => {
-        ctx.fillText(line, pad + 16, y + 32 + i * 30);
-      });
-    }
-
-    // Footer divider + attractive brand pitch + feature pill badges (generous bottom margin)
-    const footerTop = H - footerH + 10;
-    ctx.beginPath();
-    ctx.moveTo(pad, footerTop);
-    ctx.lineTo(W - pad, footerTop);
-    ctx.strokeStyle = "#F1F5F9";
+    // Outer crisp card border
+    drawRoundRect(cardX, cardY, cardW, cardH, 24);
+    ctx.strokeStyle = "rgba(253, 224, 71, 0.75)";
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    ctx.font = "700 15px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-    ctx.fillStyle = "#334155";
-    ctx.fillText(`Lemon Translate · ${t.brandName}`, pad, footerTop + 26);
-
-    ctx.font = "400 13.5px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-    ctx.fillStyle = "#64748B";
-    ctx.fillText(t.shareTagline, pad, footerTop + 48);
-
-    // Feature pill tags row
-    const badges = Array.isArray(t.shareBadges) ? t.shareBadges : [];
-    ctx.font = "600 12px 'Microsoft JhengHei', 'PingFang SC', sans-serif";
-    let bx = pad;
-    const by = footerTop + 62;
-    const bh = 24;
-    for (const label of badges) {
-      const tw = ctx.measureText(label).width;
-      const bw = tw + 16;
-      if (bx + bw > W - pad) break;
-      drawRoundRect(bx, by, bw, bh, 12);
-      ctx.fillStyle = "#FFFBEB";
+    // 3. Header Bar: Real Brand Avatar + Name + Right Language Pair Pill
+    const headY = cardY + 26;
+    if (logoImg) {
+      ctx.save();
+      ctx.shadowColor = "rgba(234, 179, 8, 0.25)";
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      drawRoundRect(padX, headY, 40, 40, 11);
+      ctx.fillStyle = "#FEF9C3";
       ctx.fill();
-      ctx.strokeStyle = "#FDE68A";
+      ctx.restore();
+
+      ctx.save();
+      drawRoundRect(padX, headY, 40, 40, 11);
+      ctx.clip();
+      ctx.drawImage(logoImg, padX, headY, 40, 40);
+      ctx.restore();
+
+      drawRoundRect(padX, headY, 40, 40, 11);
+      ctx.strokeStyle = "#FDE047";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    const titleX = logoImg ? padX + 52 : padX;
+    ctx.font = `800 20px ${fontFamily}`;
+    ctx.fillStyle = "#0F172A";
+    ctx.fillText(t.brandName, titleX, headY + 19);
+
+    ctx.font = `600 11px ${fontFamily}`;
+    ctx.fillStyle = "#94A3B8";
+    ctx.fillText("LEMON TRANSLATE", titleX, headY + 35);
+
+    // Right side: Language pair pill + Date
+    const srcLangLabel = (detectedEl?.textContent || t.auto || "Auto").trim();
+    const tgtLangLabel = LANG_LABEL_MAP[currentTargetLang] || currentTargetLang || "简体中文";
+    const langPillText = `${srcLangLabel} → ${tgtLangLabel}`;
+    ctx.font = `600 12.5px ${fontFamily}`;
+    const pillTextW = ctx.measureText(langPillText).width;
+    const pillW = pillTextW + 22;
+    const pillH = 26;
+    const pillX = cardX + cardW - 34 - pillW;
+    const pillY = headY + 7;
+
+    drawRoundRect(pillX, pillY, pillW, pillH, 13);
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fill();
+    ctx.strokeStyle = "#E2E8F0";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "#475569";
+    ctx.fillText(langPillText, pillX + 11, pillY + 17.5);
+
+    // 4. Editorial Quote Source Block (with left lemon accent stripe & subtle quote mark)
+    let y = cardY + headerH;
+    drawRoundRect(padX, y, innerW, srcBoxH, 16);
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fill();
+    ctx.strokeStyle = "#EEF2F6";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Left vertical lemon accent bar
+    drawRoundRect(padX + 12, y + 14, 4, srcBoxH - 28, 2);
+    ctx.fillStyle = "#FACC15";
+    ctx.fill();
+
+    // Subtle decorative quote watermark in top-right of source box
+    ctx.font = "700 56px Georgia, serif";
+    ctx.fillStyle = "rgba(250, 204, 21, 0.22)";
+    ctx.fillText("”", padX + innerW - 38, y + 50);
+
+    ctx.font = `500 20px ${fontFamily}`;
+    ctx.fillStyle = "#475569";
+    srcLines.forEach((line, i) => {
+      ctx.fillText(line, padX + 28, y + 34 + i * 30);
+    });
+
+    if (hasPhonetic) {
+      const phText = `/${currentPhonetic.trim()}/`;
+      ctx.font = `600 13.5px ${fontFamily}`;
+      const phW = ctx.measureText(phText).width + 18;
+      const phY = y + srcLines.length * 30 + 18;
+      drawRoundRect(padX + 28, phY, phW, 24, 12);
+      ctx.fillStyle = "#EEF2FF";
+      ctx.fill();
+      ctx.fillStyle = "#4F46E5";
+      ctx.fillText(phText, padX + 37, phY + 16.5);
+    }
+
+    y += srcBoxH + 26;
+
+    // 5. Hero Translation Block
+    const transLabel = currentUiLocale === "en" ? "TRANSLATION" : currentUiLocale === "zh-TW" ? "譯文" : "译文";
+    ctx.font = `700 11.5px ${fontFamily}`;
+    ctx.fillStyle = "#6366F1";
+    ctx.fillText(transLabel, padX + 2, y + 12);
+
+    ctx.font = `700 27px ${fontFamily}`;
+    ctx.fillStyle = "#0F172A";
+    tgtLines.forEach((line, i) => {
+      ctx.fillText(line, padX + 2, y + 44 + i * 40);
+    });
+    y += tgtBlockH;
+
+    // 6. Optional Insight Callout Card (Subtext / Slang / Study Note)
+    if (insightBoxH > 0) {
+      y += 22;
+      const themes = {
+        subtext: { bg: "#FFF7ED", border: "#FED7AA", accent: "#F97316", title: "#C2410C", text: "#9A3412" },
+        slang:   { bg: "#ECFDF5", border: "#A7F3D0", accent: "#10B981", title: "#047857", text: "#065F46" },
+        explain: { bg: "#F5F3FF", border: "#DDD6FE", accent: "#6366F1", title: "#4338CA", text: "#3730A3" }
+      };
+      const th = themes[insightKind] || themes.explain;
+
+      drawRoundRect(padX, y, innerW, insightBoxH, 14);
+      ctx.fillStyle = th.bg;
+      ctx.fill();
+      ctx.strokeStyle = th.border;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      drawRoundRect(padX + 12, y + 13, 4, insightBoxH - 26, 2);
+      ctx.fillStyle = th.accent;
+      ctx.fill();
+
+      ctx.font = `700 13px ${fontFamily}`;
+      ctx.fillStyle = th.title;
+      ctx.fillText(insightTitle, padX + 26, y + 27);
+
+      ctx.font = `500 17.5px ${fontFamily}`;
+      ctx.fillStyle = th.text;
+      insightLines.forEach((line, i) => {
+        ctx.fillText(line, padX + 26, y + 52 + i * 26);
+      });
+    }
+
+    // 7. Branded Footer Band (Tagline + Multi-Color Pastel Feature Pills + Browser Badge)
+    const extBadge = "Chrome · Edge";
+    ctx.font = `600 11.5px ${fontFamily}`;
+    const extW = ctx.measureText(extBadge).width + 18;
+    const extX = cardX + cardW - 34 - extW;
+
+    ctx.font = `700 14px ${fontFamily}`;
+    ctx.fillStyle = "#1E293B";
+    ctx.fillText(`${t.brandName} · ${t.shareTagline}`, padX, footerTop + 32, extX - padX - 14);
+
+    // Browser compatibility pill on the right of footer
+    ctx.font = `600 11.5px ${fontFamily}`;
+    drawRoundRect(extX, footerTop + 15, extW, 24, 12);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+    ctx.strokeStyle = "#FDE68A";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "#B45309";
+    ctx.fillText(extBadge, extX + 9, footerTop + 31);
+
+    // Colorful harmonious pastel feature pills
+    const pillPalette = [
+      { bg: "#FEF9C3", border: "#FDE047", text: "#A16207" },
+      { bg: "#ECFDF5", border: "#A7F3D0", text: "#047857" },
+      { bg: "#EEF2FF", border: "#C7D2FE", text: "#4338CA" },
+      { bg: "#FFF1F2", border: "#FECDD3", text: "#BE123C" },
+      { bg: "#F0F9FF", border: "#BAE6FD", text: "#0369A1" }
+    ];
+    const badges = Array.isArray(t.shareBadges) ? t.shareBadges : [];
+    ctx.font = `600 12px ${fontFamily}`;
+    let bx = padX;
+    const by = footerTop + 56;
+    const bh = 26;
+    badges.forEach((label, idx) => {
+      const tw = ctx.measureText(label).width;
+      const bw = tw + 18;
+      if (bx + bw > cardX + cardW - 34) return;
+      const pal = pillPalette[idx % pillPalette.length];
+      drawRoundRect(bx, by, bw, bh, 13);
+      ctx.fillStyle = pal.bg;
+      ctx.fill();
+      ctx.strokeStyle = pal.border;
       ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.fillStyle = "#B45309";
-      ctx.fillText(label, bx + 8, by + 16);
+      ctx.fillStyle = pal.text;
+      ctx.fillText(label, bx + 9, by + 17);
       bx += bw + 8;
-    }
+    });
 
     canvas.toBlob(async (blob) => {
       if (!blob) return;
@@ -4476,6 +4660,29 @@
           });
         }
         if (hwFav) {
+          const favTargetLang = resForActions.targetLang || targetLang;
+          const applyHwFavState = (isFav) => {
+            hwFav.classList.toggle("qt-favorited", isFav);
+            hwFav.innerHTML = isFav ? ICONS.heartFilled : ICONS.heartOutline;
+            hwFav.title = isFav ? t.favRemoveTitle : t.favAddTitle;
+            hwFav.setAttribute("aria-label", hwFav.title);
+          };
+
+          try {
+            chrome.runtime.sendMessage({ type: "GET_FAVORITES" }, (resp) => {
+              if (chrome.runtime.lastError || !resp?.ok || !Array.isArray(resp.data)) return;
+              const key = `${(word || "").trim().toLowerCase()}__${favTargetLang || ""}`;
+              const exists = resp.data.some(
+                (f) => `${(f.source || "").trim().toLowerCase()}__${f.targetLang || ""}` === key
+              );
+              if (hwFav.isConnected) {
+                applyHwFavState(exists);
+              }
+            });
+          } catch {
+            // ignore
+          }
+
           hwFav.addEventListener("click", (e) => {
             e.stopPropagation();
             chrome.runtime.sendMessage({
@@ -4487,13 +4694,11 @@
                 explanation: resForActions.explanation || null,
                 explanationSummary: buildExplanationSummary(resForActions.explanation),
                 sourceLang: resForActions.detectedLang || "en",
-                targetLang: resForActions.targetLang || targetLang
+                targetLang: favTargetLang
               }
             }, (resp) => {
               if (chrome.runtime.lastError || !resp?.ok) return;
-              const isFav = Boolean(resp.data?.favorited);
-              hwFav.classList.toggle("qt-favorited", isFav);
-              hwFav.innerHTML = isFav ? ICONS.heartFilled : ICONS.heartOutline;
+              applyHwFavState(Boolean(resp.data?.favorited));
             });
           });
         }
