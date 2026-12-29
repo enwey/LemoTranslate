@@ -3764,10 +3764,37 @@
     return cjkCount >= 60;
   }
 
+  const WORD_SWAP_SKIP_HOSTS = new Set([
+    "x.com", "twitter.com", "mobile.twitter.com",
+    "github.com", "gist.github.com",
+    "discord.com", "mail.google.com", "docs.google.com", "drive.google.com",
+    "notion.so", "notion.site", "figma.com", "youtube.com",
+    "slack.com", "linear.app", "web.whatsapp.com", "web.telegram.org",
+    "chatgpt.com", "claude.ai"
+  ]);
+
+  function isDynamicSpaWebApp() {
+    const host = (window.location.hostname || "").toLowerCase().replace(/^www\./, "");
+    if (WORD_SWAP_SKIP_HOSTS.has(host)) return true;
+    for (const h of WORD_SWAP_SKIP_HOSTS) {
+      if (host.endsWith(`.${h}`)) return true;
+    }
+    // Avoid mutating React/Next/Nuxt/Vue SPA roots where replaceChild can trigger ErrorBoundary crashes
+    if (
+      document.getElementById("react-root") ||
+      document.getElementById("__next") ||
+      document.getElementById("__nuxt") ||
+      document.querySelector("[data-reactroot]")
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   function runReverseWordSwap() {
     if (window.self !== window.top) return;
     if (wordSwapDone || settings.enabledWordSwap === false) return;
-    if (!document.body || !isChineseWebpage()) return;
+    if (!document.body || isDynamicSpaWebApp() || !isChineseWebpage()) return;
 
     try {
       chrome.runtime.sendMessage({ type: "GET_FAVORITES" }, (resp) => {
@@ -3778,9 +3805,10 @@
         wordSwapDone = true;
         ensureWordSwapStyle();
 
+        const ALLOWED_ARTICLE_TAGS = new Set(["P", "LI", "BLOCKQUOTE", "DD", "FIGCAPTION"]);
         const SKIP_TAGS = new Set([
           "SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION",
-          "CODE", "PRE", "A", "BUTTON", "SVG", "CANVAS", "IFRAME", "HEADER", "NAV"
+          "CODE", "PRE", "A", "BUTTON", "SVG", "CANVAS", "IFRAME", "HEADER", "NAV", "FORM"
         ]);
         const MAX_SWAPS = 4;
         let swapCount = 0;
@@ -3791,7 +3819,9 @@
             if (!node.nodeValue || node.nodeValue.trim().length < 4) return NodeFilter.FILTER_REJECT;
             const p = node.parentElement;
             if (!p || SKIP_TAGS.has(p.tagName) || p.isContentEditable) return NodeFilter.FILTER_REJECT;
-            if (p.closest("#quicktranslate-shadow-host, .lemon-word-swap, a, button, code, pre")) {
+            if (!ALLOWED_ARTICLE_TAGS.has(p.tagName)) return NodeFilter.FILTER_REJECT;
+            if (p.hasAttribute("data-testid") || p.hasAttribute("aria-live")) return NodeFilter.FILTER_REJECT;
+            if (p.closest("#quicktranslate-shadow-host, .lemon-word-swap, a, button, code, pre, form, [role='dialog'], [role='menu'], [role='textbox']")) {
               return NodeFilter.FILTER_REJECT;
             }
             return NodeFilter.FILTER_ACCEPT;
