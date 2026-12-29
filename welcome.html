@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>欢迎使用 柠檬翻译</title>
+  <link rel="icon" type="image/png" href="icons/icon48.png" />
+  <link rel="stylesheet" href="welcome.css" />
+</head>
+<body>
+  <main class="container">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-logo-wrap">
+        <img class="hero-logo" src="icons/icon128.png" alt="Lemon Translate" />
+      </div>
+      <h1 class="hero-title" data-i18n="heroTitle">欢迎使用 柠檬翻译</h1>
+      <p class="hero-sub" data-i18n="heroSub">懂语境、解黑话、会教学的浏览器翻译插件 —— 默认免费，装好就能用</p>
+      <div class="hero-actions">
+        <button id="openSettingsBtn" class="btn-primary" type="button">
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span data-i18n="btnSettings">打开插件设置</span>
+        </button>
+        <a href="#config-guide" class="btn-ghost" data-i18n="btnConfigGuide">查看大模型省流配置</a>
+      </div>
+    </section>
+
+    <!-- Usage Guide -->
+    <section class="section">
+      <h2 class="section-title" data-i18n="usageTitle">4 个核心用法，1 分钟上手</h2>
+      <div class="grid">
+        <article class="card">
+          <div class="card-head">
+            <div class="card-icon-wrap">
+              <img class="card-mascot" src="icons/lemon_detective.png" alt="" />
+            </div>
+            <h3 data-i18n="u1Title">划词翻译 & 双击秒查</h3>
+          </div>
+          <p data-i18n="u1Desc"></p>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div class="card-icon-wrap has-badge">
+              <img class="card-mascot" src="icons/icon48.png" alt="" />
+              <span class="card-translate-badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0014.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"/></svg>
+              </span>
+            </div>
+            <h3 data-i18n="u2Title">整页翻译（4 种模式）</h3>
+          </div>
+          <p data-i18n="u2Desc"></p>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div class="card-icon-wrap">
+              <img class="card-mascot" src="icons/lemon_shocked.png" alt="" />
+            </div>
+            <h3 data-i18n="u3Title">输入框打字秒变英文</h3>
+          </div>
+          <p data-i18n="u3Desc"></p>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div class="card-icon-wrap">
+              <img class="card-mascot" src="icons/lemon_love.png" alt="" />
+            </div>
+            <h3 data-i18n="u4Title">收藏 & 无痛复习</h3>
+          </div>
+          <p data-i18n="u4Desc"></p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Config Guide -->
+    <section id="config-guide" class="section">
+      <h2 class="section-title" data-i18n="configTitle">翻译引擎配置指南（免费 vs 大模型）</h2>
+      <div class="config-list">
+        <div class="config-card">
+          <div class="config-badge free" data-i18n="badgeFree">默认已开启 · 0 配置</div>
+          <h3 data-i18n="c1Title">方案 A：免费开箱即用（推荐日常）</h3>
+          <p data-i18n="c1Desc"></p>
+        </div>
+
+        <div class="config-card">
+          <div class="config-badge ai" data-i18n="badgeAi">进阶地道 · 智慧省 Token</div>
+          <h3 data-i18n="c2Title">方案 B：填入自己的大模型 Key（读推特/长文超顺畅）</h3>
+          <ol class="steps">
+            <li data-i18n="c2s1"></li>
+            <li data-i18n="c2s2"></li>
+            <li data-i18n="c2s3"></li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pin Tip -->
+    <footer class="footer-tip">
+      <img class="footer-lemon" src="icons/icon48.png" alt="" />
+      <p data-i18n="pinTip"></p>
+    </footer>
+  </main>
+
+  <script src="welcome.js"></script>
+</body>
+</html>

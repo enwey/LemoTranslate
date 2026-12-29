@@ -1,0 +1,75 @@
+{
+  "manifest_version": 3,
+  "name": "柠檬翻译",
+  "short_name": "柠檬翻译",
+  "version": "1.5.0",
+  "description": "适配 Chrome 与 Edge 的轻量级翻译插件，支持网页划词翻译、修改重译与输入框翻译。",
+  "permissions": [
+    "storage",
+    "contextMenus",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://fanyi.youdao.com/*",
+    "https://m.youdao.com/*",
+    "https://dict.youdao.com/*",
+    "https://openapi.youdao.com/*",
+    "https://api.dictionaryapi.dev/*",
+    "https://api.urbandictionary.com/*",
+    "https://edge.microsoft.com/*",
+    "https://api-edge.cognitive.microsofttranslator.com/*",
+    "https://translate.googleapis.com/*",
+    "https://api.mymemory.translated.net/*",
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "柠檬翻译",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "popup.html?tab=settings",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/icon48.png",
+        "icons/icon128.png",
+        "icons/lemon_shocked.png",
+        "icons/lemon_detective.png",
+        "icons/lemon_love.png"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}
