@@ -61,6 +61,7 @@ const I18N = {
     altLabel: "其他表达",
     exampleLabel: "使用示例",
     emptyError: "请先输入要翻译的内容",
+    translating: "正在翻译...",
     genericError: "翻译发生错误，请稍后重试",
     copyError: "复制失败，请手动复制",
     tipHtml: "网页输入框内 <strong>连按 3 次空格键</strong> 或按 <strong>Alt + T</strong> 可即时就地翻译",
@@ -72,10 +73,26 @@ const I18N = {
     accentGB: "英式英语 (UK)",
     guideRowLabel: "使用与配置教学",
     openGuideBtn: "打开欢迎页",
+    cacheRowLabel: "本地翻译缓存",
+    cacheCountTemplate: "本地翻译缓存（{count} 条）",
+    clearCacheBtn: "清除缓存",
+    cacheClearedBtn: "已清除",
+    cachedTag: "缓存",
     reviewTitle: "🍋 随机回顾",
     reviewReveal: "点击揭晓译文",
-    vitTemplate: "🍋 今日 {today} 滴 · 连续 {streak} 天",
-    accLockPrefix: "累计 {need} 滴解锁",
+    vitTodayLabel: "今日 {today} 滴",
+    vitStreakLabel: "连续 {streak} 天",
+    vitNextUnlock: "{total}/{need} 滴解锁{name}",
+    vitAllUnlocked: "已解锁全部装扮",
+    vitActivePrefix: "装扮：{name}",
+    accLockPrefix: "{name} · 累计 {need} 滴解锁（当前 {total} 滴）",
+    accNames: {
+      none: "原味小柠檬",
+      bow: "蝴蝶结",
+      headphones: "音乐耳机",
+      sunglasses: "酷炫墨镜",
+      crown: "黄金皇冠"
+    },
     groupSelection: "划词翻译",
     enableSelection: "启用网页划词翻译",
     enableDblClickBubble: "双击单词秒弹迷你气泡",
@@ -149,6 +166,7 @@ const I18N = {
     altLabel: "其他表達",
     exampleLabel: "使用示例",
     emptyError: "請先輸入要翻譯的內容",
+    translating: "正在翻譯...",
     genericError: "翻譯發生錯誤，請稍後再試",
     copyError: "複製失敗，請手動複製",
     tipHtml: "網頁輸入框內 <strong>連按 3 次空白鍵</strong> 或按 <strong>Alt + T</strong> 可即時就地翻譯",
@@ -160,10 +178,26 @@ const I18N = {
     accentGB: "英式英語 (UK)",
     guideRowLabel: "使用與配置教學",
     openGuideBtn: "打開歡迎頁",
+    cacheRowLabel: "本地翻譯緩存",
+    cacheCountTemplate: "本地翻譯緩存（{count} 筆）",
+    clearCacheBtn: "清除緩存",
+    cacheClearedBtn: "已清除",
+    cachedTag: "緩存",
     reviewTitle: "🍋 隨機回顧",
     reviewReveal: "點擊揭曉譯文",
-    vitTemplate: "🍋 今日 {today} 滴 · 連續 {streak} 天",
-    accLockPrefix: "累計 {need} 滴解鎖",
+    vitTodayLabel: "今日 {today} 滴",
+    vitStreakLabel: "連續 {streak} 天",
+    vitNextUnlock: "{total}/{need} 滴解鎖{name}",
+    vitAllUnlocked: "已解鎖全部裝扮",
+    vitActivePrefix: "裝扮：{name}",
+    accLockPrefix: "{name} · 累計 {need} 滴解鎖（目前 {total} 滴）",
+    accNames: {
+      none: "原味小檸檬",
+      bow: "蝴蝶結",
+      headphones: "音樂耳機",
+      sunglasses: "酷炫墨鏡",
+      crown: "黃金皇冠"
+    },
     groupSelection: "劃詞翻譯",
     enableSelection: "啟用網頁劃詞翻譯",
     enableDblClickBubble: "雙擊單字秒彈迷你氣泡",
@@ -237,6 +271,7 @@ const I18N = {
     altLabel: "Alternatives",
     exampleLabel: "Example",
     emptyError: "Please enter text to translate",
+    translating: "Translating...",
     genericError: "Translation failed, please try again",
     copyError: "Copy failed",
     tipHtml: "Press <strong>Space × 3</strong> or <strong>Alt + T</strong> in any webpage input to translate in-place",
@@ -248,10 +283,26 @@ const I18N = {
     accentGB: "British (UK)",
     guideRowLabel: "Usage & Setup Guide",
     openGuideBtn: "Open Guide",
+    cacheRowLabel: "Local Translation Cache",
+    cacheCountTemplate: "Local Cache ({count} items)",
+    clearCacheBtn: "Clear Cache",
+    cacheClearedBtn: "Cleared",
+    cachedTag: "Cached",
     reviewTitle: "🍋 Quick Review",
     reviewReveal: "Click to reveal translation",
-    vitTemplate: "🍋 {today} drops today · {streak}d streak",
-    accLockPrefix: "Unlock at {need} drops",
+    vitTodayLabel: "{today} drops today",
+    vitStreakLabel: "{streak}d streak",
+    vitNextUnlock: "{total}/{need} to unlock {name}",
+    vitAllUnlocked: "All unlocked",
+    vitActivePrefix: "Look: {name}",
+    accLockPrefix: "{name} · Unlock at {need} drops ({total} now)",
+    accNames: {
+      none: "Classic Lemon",
+      bow: "Ribbon Bow",
+      headphones: "Headphones",
+      sunglasses: "Sunglasses",
+      crown: "Royal Crown"
+    },
     groupSelection: "Selection Translation",
     enableSelection: "Enable selection translation",
     enableDblClickBubble: "Double-click word mini bubble",
@@ -325,6 +376,8 @@ const LANG_LABEL_MAP = {
   "th": "ไทย"
 };
 
+let lastVitaminStats = null;
+
 function applyI18n(localeOverride = null) {
   if (localeOverride) {
     currentUiLocale = resolveUiLocale(localeOverride);
@@ -351,6 +404,9 @@ function applyI18n(localeOverride = null) {
       el.textContent = t[key];
     }
   });
+  if (lastVitaminStats) {
+    renderVitaminBar(lastVitaminStats);
+  }
 }
 
 applyI18n();
@@ -398,6 +454,8 @@ const charCountEl = document.getElementById("charCount");
 const clearBtn = document.getElementById("clearBtn");
 const translateBtn = document.getElementById("translateBtn");
 const resultBox = document.getElementById("resultBox");
+const resultLoading = document.getElementById("resultLoading");
+const resultActions = resultBox.querySelector(".result-actions");
 const detectedMeta = document.getElementById("detectedMeta");
 const resultText = document.getElementById("resultText");
 const phoneticText = document.getElementById("phoneticText");
@@ -431,6 +489,9 @@ const reviewAnswerEl = document.getElementById("reviewAnswer");
 const reviewSpeakBtn = document.getElementById("reviewSpeakBtn");
 const reviewNextBtn = document.getElementById("reviewNextBtn");
 const vitSummaryEl = document.getElementById("vitSummary");
+const vitProgressFillEl = document.getElementById("vitProgressFill");
+const vitProgressTextEl = document.getElementById("vitProgressText");
+const vitActiveLabelEl = document.getElementById("vitActiveLabel");
 const accPickerEl = document.getElementById("accPicker");
 let currentReviewItem = null;
 let lastPopupSpeakAt = 0;
@@ -536,6 +597,8 @@ swapBtn.addEventListener("click", () => {
 
 translateBtn.addEventListener("click", runTranslate);
 
+let popupTranslateReqId = 0;
+
 async function runTranslate() {
   const text = inputTextEl.value.trim();
   if (!text) {
@@ -544,8 +607,22 @@ async function runTranslate() {
     return;
   }
 
+  const reqId = ++popupTranslateReqId;
   errorBox.classList.add("hidden");
   translateBtn.disabled = true;
+
+  // Show result window immediately with spinner + shimmer skeleton
+  detectedMeta.innerHTML = `<span class="popup-loading-head"><span class="popup-spinner" aria-hidden="true"></span><span>${escapeHtml(t.translating)}</span></span>`;
+  if (resultActions) resultActions.classList.add("hidden");
+  if (resultLoading) resultLoading.classList.remove("hidden");
+  resultText.textContent = "";
+  resultText.classList.add("hidden");
+  phoneticText.classList.add("hidden");
+  subtextBox.classList.add("hidden");
+  slangBox.classList.add("hidden");
+  explainBox.classList.add("hidden");
+  dictBox.classList.add("hidden");
+  resultBox.classList.remove("hidden");
 
   try {
     const resp = await chrome.runtime.sendMessage({
@@ -558,6 +635,8 @@ async function runTranslate() {
         includeExplanation: settingInputs.enabledExplanation.checked
       }
     });
+
+    if (reqId !== popupTranslateReqId) return;
 
     if (!resp?.ok) {
       throw new Error(resp?.error || t.genericError);
@@ -575,10 +654,14 @@ async function runTranslate() {
     const srcName = LANG_LABEL_MAP[data.detectedLang] || data.detectedLang || t.autoShort;
     const tgtName = LANG_LABEL_MAP[data.targetLang] || data.targetLang;
     const engineLabel = t.engines[data.engine] || data.engine || "";
+    const cacheSuffix = data.fromCache ? ` · ⚡ ${t.cachedTag}` : "";
     const badgeClass = data.engine === "openai" ? "engine-pill ai" : "engine-pill free";
-    detectedMeta.innerHTML = `${escapeHtml(srcName)} → ${escapeHtml(tgtName)} <span class="${badgeClass}">${escapeHtml(engineLabel)}</span>`;
+    detectedMeta.innerHTML = `${escapeHtml(srcName)} → ${escapeHtml(tgtName)} <span class="${badgeClass}">${escapeHtml(engineLabel + cacheSuffix)}</span>`;
 
+    if (resultLoading) resultLoading.classList.add("hidden");
+    if (resultActions) resultActions.classList.remove("hidden");
     resultText.textContent = data.translatedText;
+    resultText.classList.remove("hidden");
 
     if (data.phonetic) {
       phoneticText.textContent = `/${data.phonetic}/`;
@@ -640,14 +723,19 @@ async function runTranslate() {
       }
     }
 
-    await syncPopupFavoriteIcon();
-    resultBox.classList.remove("hidden");
+    syncPopupFavoriteIcon();
+    loadVitaminStats();
+    refreshCacheStats();
   } catch (err) {
+    if (reqId !== popupTranslateReqId) return;
+    if (resultLoading) resultLoading.classList.add("hidden");
     resultBox.classList.add("hidden");
     errorBox.textContent = err?.message || t.genericError;
     errorBox.classList.remove("hidden");
   } finally {
-    translateBtn.disabled = false;
+    if (reqId === popupTranslateReqId) {
+      translateBtn.disabled = false;
+    }
   }
 }
 
@@ -685,32 +773,136 @@ speakBtn.addEventListener("click", () => {
 });
 
 // ==================== Feature: Random Review & Vitamin C Stats ====================
+const STREAK_FLAME_SVG = `<svg class="vit-streak-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <path d="M12.6 2.5C12.6 2.5 17.5 6.8 17.5 12.2C17.5 15.8 15 19.5 11.8 19.5C8.5 19.5 6.5 16.9 6.5 13.7C6.5 11.1 7.9 8.7 9.4 7.4C9.1 9.1 10.1 10.3 11 10.7C10.4 7.6 12.6 2.5 12.6 2.5Z" fill="#F97316"/>
+  <path d="M12 11.2C12 11.2 14.3 13.2 14.3 15.6C14.3 17.3 13.2 18.6 11.8 18.6C10.4 18.6 9.5 17.4 9.5 15.9C9.5 14.4 10.7 12.5 12 11.2Z" fill="#FDE047"/>
+</svg>`;
+
+const LOCK_BADGE_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <rect x="3.5" y="7.2" width="9" height="6.3" rx="1.6"/>
+  <path d="M5.5 7.2V5.3a2.5 2.5 0 0 1 5 0v1.9"/>
+</svg>`;
+
 const ACCESSORIES = [
-  { id: "none", icon: "🍋", need: 0 },
-  { id: "bow", icon: "🎀", need: 5 },
-  { id: "headphones", icon: "🎧", need: 15 },
-  { id: "sunglasses", icon: "🕶️", need: 30 },
-  { id: "crown", icon: "👑", need: 50 }
+  {
+    id: "none",
+    need: 0,
+    svg: `<svg class="acc-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 7.2C12 5.9 11.5 5 11.1 4.5" stroke="#92400E" stroke-width="1.4" stroke-linecap="round"/>
+      <path d="M12.2 6.9C12.8 4.1 15.6 3.1 17.7 4C17.1 6.5 14.7 7.7 12.2 6.9Z" fill="#22C55E"/>
+      <path d="M3.4 13.8C3.4 12.6 4.4 11.9 5.1 11C6.4 8.4 9.1 6.9 12 6.9C14.9 6.9 17.6 8.4 18.9 11C19.6 11.9 20.6 12.6 20.6 13.8C20.6 15 19.6 15.7 18.9 16.6C17.6 19.2 14.9 20.7 12 20.7C9.1 20.7 6.4 19.2 5.1 16.6C4.4 15.7 3.4 15 3.4 13.8Z" fill="#FDE047" stroke="#EAB308" stroke-width="0.9"/>
+      <path d="M7.1 10.6C8 9.3 9.3 8.6 10.6 8.3" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.75"/>
+      <circle cx="9.2" cy="13.6" r="1.35" fill="#451A03"/>
+      <circle cx="14.8" cy="13.6" r="1.35" fill="#451A03"/>
+      <circle cx="8.8" cy="13.1" r="0.48" fill="#FFFFFF"/>
+      <circle cx="14.4" cy="13.1" r="0.48" fill="#FFFFFF"/>
+      <path d="M10.8 15.2C11.2 16 12.8 16 13.2 15.2" stroke="#451A03" stroke-width="1.15" stroke-linecap="round"/>
+    </svg>`
+  },
+  {
+    id: "bow",
+    need: 5,
+    svg: `<svg class="acc-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M10.5 12L4.2 7.4C3.5 9.1 3.5 14.9 4.2 16.6L10.5 12Z" fill="#FB7185" stroke="#E11D48" stroke-width="0.9" stroke-linejoin="round"/>
+      <path d="M13.5 12L19.8 7.4C20.5 9.1 20.5 14.9 19.8 16.6L13.5 12Z" fill="#FB7185" stroke="#E11D48" stroke-width="0.9" stroke-linejoin="round"/>
+      <path d="M10.4 13.6L7.6 19.2L10.6 18.2L11.6 14.2Z" fill="#F43F5E"/>
+      <path d="M13.6 13.6L16.4 19.2L13.4 18.2L12.4 14.2Z" fill="#F43F5E"/>
+      <circle cx="12" cy="12" r="2.6" fill="#F43F5E" stroke="#E11D48" stroke-width="0.9"/>
+      <circle cx="11.3" cy="11.2" r="0.7" fill="#FFE4E6" opacity="0.85"/>
+    </svg>`
+  },
+  {
+    id: "headphones",
+    need: 15,
+    svg: `<svg class="acc-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4.8 13.2V11.8C4.8 7.7 8 4.5 12 4.5C16 4.5 19.2 7.7 19.2 11.8V13.2" stroke="#334155" stroke-width="2.2" stroke-linecap="round"/>
+      <rect x="3.2" y="12.2" width="3.8" height="7.2" rx="1.8" fill="#6366F1" stroke="#4338CA" stroke-width="0.8"/>
+      <rect x="17" y="12.2" width="3.8" height="7.2" rx="1.8" fill="#6366F1" stroke="#4338CA" stroke-width="0.8"/>
+      <line x1="4.7" y1="14" x2="4.7" y2="17.4" stroke="#C7D2FE" stroke-width="1" stroke-linecap="round"/>
+      <line x1="18.5" y1="14" x2="18.5" y2="17.4" stroke="#C7D2FE" stroke-width="1" stroke-linecap="round"/>
+    </svg>`
+  },
+  {
+    id: "sunglasses",
+    need: 30,
+    svg: `<svg class="acc-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="2.6" y="8.2" width="8.1" height="6.2" rx="2.3" fill="#1E293B" stroke="#0F172A" stroke-width="0.9"/>
+      <rect x="13.3" y="8.2" width="8.1" height="6.2" rx="2.3" fill="#1E293B" stroke="#0F172A" stroke-width="0.9"/>
+      <path d="M10.7 10.7H13.3" stroke="#0F172A" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M4.5 10.2L6.6 10.2" stroke="#94A3B8" stroke-width="1.2" stroke-linecap="round"/>
+      <path d="M15.2 10.2L17.3 10.2" stroke="#94A3B8" stroke-width="1.2" stroke-linecap="round"/>
+    </svg>`
+  },
+  {
+    id: "crown",
+    need: 50,
+    svg: `<svg class="acc-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M3.6 17.6L5 8.4L9.2 12.2L12 6.2L14.8 12.2L19 8.4L20.4 17.6H3.6Z" fill="#FBBF24" stroke="#B45309" stroke-width="1" stroke-linejoin="round"/>
+      <rect x="4.2" y="17.4" width="15.6" height="2.2" rx="1" fill="#F59E0B" stroke="#B45309" stroke-width="0.8"/>
+      <circle cx="12" cy="14.2" r="1.2" fill="#EF4444"/>
+      <circle cx="7.8" cy="14.8" r="0.9" fill="#3B82F6"/>
+      <circle cx="16.2" cy="14.8" r="0.9" fill="#22C55E"/>
+    </svg>`
+  }
 ];
 
 function renderVitaminBar(stats) {
   if (!stats) return;
-  vitSummaryEl.textContent = t.vitTemplate
-    .replace("{today}", String(stats.todayDrops || 0))
-    .replace("{streak}", String(stats.streakDays || 0));
+  lastVitaminStats = stats;
 
+  const today = stats.todayDrops || 0;
+  const streak = stats.streakDays || 0;
   const total = stats.totalDrops || 0;
   const active = stats.activeAccessory || "none";
+
+  const todayHtml = escapeHtml(t.vitTodayLabel).replace(
+    "{today}",
+    `<span class="vit-num">${today}</span>`
+  );
+  const streakHtml = escapeHtml(t.vitStreakLabel).replace(
+    "{streak}",
+    `<span class="vit-num">${streak}</span>`
+  );
+  vitSummaryEl.innerHTML = `<span>${todayHtml}</span><span class="vit-dot">·</span><span>${STREAK_FLAME_SVG}${streakHtml}</span>`;
+
+  const nextLocked = ACCESSORIES.find((a) => total < a.need);
+  if (vitProgressFillEl && vitProgressTextEl) {
+    if (nextLocked) {
+      const pct = Math.min(100, Math.max(4, Math.round((total / nextLocked.need) * 100)));
+      const nextName = t.accNames?.[nextLocked.id] || nextLocked.id;
+      vitProgressFillEl.style.width = `${pct}%`;
+      vitProgressTextEl.textContent = t.vitNextUnlock
+        .replace("{total}", String(total))
+        .replace("{need}", String(nextLocked.need))
+        .replace("{name}", nextName);
+    } else {
+      vitProgressFillEl.style.width = "100%";
+      vitProgressTextEl.textContent = t.vitAllUnlocked;
+    }
+  }
+
+  if (vitActiveLabelEl) {
+    const activeName = t.accNames?.[active] || active;
+    vitActiveLabelEl.textContent = t.vitActivePrefix.replace("{name}", activeName);
+  }
+
   accPickerEl.innerHTML = "";
 
   for (const acc of ACCESSORIES) {
     const unlocked = total >= acc.need;
+    const accName = t.accNames?.[acc.id] || acc.id;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `acc-btn${active === acc.id ? " active" : ""}`;
-    btn.textContent = acc.icon;
+    btn.innerHTML = unlocked ? acc.svg : `${acc.svg}<span class="acc-lock" aria-hidden="true">${LOCK_BADGE_SVG}</span>`;
     btn.disabled = !unlocked;
-    btn.title = unlocked ? acc.icon : t.accLockPrefix.replace("{need}", String(acc.need));
+    btn.setAttribute("aria-label", accName);
+    btn.title = unlocked
+      ? accName
+      : t.accLockPrefix
+          .replace("{name}", accName)
+          .replace("{need}", String(acc.need))
+          .replace("{total}", String(total));
     btn.addEventListener("click", async () => {
       const resp = await chrome.runtime.sendMessage({ type: "SET_ACCESSORY", payload: { accessory: acc.id } });
       if (resp?.ok && resp.data) {
@@ -1085,6 +1277,38 @@ if (testAiBtn) {
     }
   });
 }
+
+const cacheStatsLabelEl = document.getElementById("cacheStatsLabel");
+const clearCacheBtnEl = document.getElementById("clearCacheBtn");
+
+async function refreshCacheStats() {
+  if (!cacheStatsLabelEl) return;
+  try {
+    const resp = await chrome.runtime.sendMessage({ type: "GET_CACHE_STATS" });
+    if (resp?.ok && resp.data) {
+      cacheStatsLabelEl.textContent = t.cacheCountTemplate.replace("{count}", String(resp.data.count || 0));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+clearCacheBtnEl?.addEventListener("click", async () => {
+  try {
+    const resp = await chrome.runtime.sendMessage({ type: "CLEAR_TRANSLATION_CACHE" });
+    if (resp?.ok) {
+      cacheStatsLabelEl.textContent = t.cacheCountTemplate.replace("{count}", "0");
+      clearCacheBtnEl.textContent = t.cacheClearedBtn;
+      setTimeout(() => {
+        clearCacheBtnEl.textContent = t.clearCacheBtn;
+      }, 1400);
+    }
+  } catch {
+    // ignore
+  }
+});
+
+refreshCacheStats();
 
 document.getElementById("openWelcomeBtn")?.addEventListener("click", () => {
   chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });

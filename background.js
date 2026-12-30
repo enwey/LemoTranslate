@@ -243,6 +243,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "GET_CACHE_STATS") {
+    getTranslationCacheStats()
+      .then((stats) => sendResponse({ ok: true, data: stats }))
+      .catch((err) => sendResponse({ ok: false, error: err?.message }));
+    return true;
+  }
+
+  if (message?.type === "CLEAR_TRANSLATION_CACHE") {
+    clearTranslationCache()
+      .then((stats) => sendResponse({ ok: true, data: stats }))
+      .catch((err) => sendResponse({ ok: false, error: err?.message }));
+    return true;
+  }
+
   if (message?.type === "TEST_AI_CONNECTION") {
     handleTestAiConnection(message.payload)
       .then((res) => sendResponse({ ok: true, data: res }))
@@ -470,7 +484,139 @@ function shouldRouteToAi(cleaned, sourceLang, finalTarget, slangItems, subtext) 
   return false;
 }
 
-async function handleTranslate({ text, sourceLang = "auto", targetLang, engineOverride, smartSwap = false, includeExplanation = false, pageContext = "", forceAi = false }) {
+// ==================== Shared Local Translation Cache (L1 Memory + L2 storage.local LRU) ====================
+const TRANSLATION_CACHE_STORAGE_KEY = "translationCache";
+const TRANSLATION_CACHE_MAX = 800;
+const TRANSLATION_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const TRANSLATION_CACHE_MAX_TEXT_LEN = 300;
+
+const translationCacheMem = new Map();
+let translationCacheLoaded = false;
+let translationCacheLoadPromise = null;
+let translationCachePersistTimer = null;
+
+function normalizeTextForCache(text) {
+  const collapsed = (text || "").trim().replace(/\s+/g, " ");
+  // Case-insensitive for single Latin/English words so "Hello" and "hello" share cache
+  if (/^[a-zA-Z]+(?:['-][a-zA-Z]+)?$/.test(collapsed)) {
+    return collapsed.toLowerCase();
+  }
+  return collapsed;
+}
+
+function buildTranslationCacheKey(text, sourceLang, targetLang, engine, includeExplanation) {
+  const norm = normalizeTextForCache(text);
+  return `${engine}::${sourceLang || "auto"}::${targetLang || ""}::${includeExplanation ? "1" : "0"}::${norm}`;
+}
+
+async function ensureTranslationCacheLoaded() {
+  if (translationCacheLoaded) return;
+  if (!translationCacheLoadPromise) {
+    translationCacheLoadPromise = (async () => {
+      try {
+        const res = await chrome.storage.local.get([TRANSLATION_CACHE_STORAGE_KEY]);
+        const entries = Array.isArray(res?.[TRANSLATION_CACHE_STORAGE_KEY]) ? res[TRANSLATION_CACHE_STORAGE_KEY] : [];
+        const now = Date.now();
+        for (const item of entries) {
+          if (!item || typeof item.k !== "string" || !item.v || typeof item.t !== "number") continue;
+          if (now - item.t > TRANSLATION_CACHE_TTL_MS) continue;
+          translationCacheMem.set(item.k, { v: item.v, t: item.t });
+        }
+        // Trim to max size (keep newest at the end of Map)
+        while (translationCacheMem.size > TRANSLATION_CACHE_MAX) {
+          const oldestKey = translationCacheMem.keys().next().value;
+          translationCacheMem.delete(oldestKey);
+        }
+      } catch {
+        // ignore storage read error
+      } finally {
+        translationCacheLoaded = true;
+      }
+    })();
+  }
+  await translationCacheLoadPromise;
+}
+
+function schedulePersistTranslationCache() {
+  if (translationCachePersistTimer) return;
+  translationCachePersistTimer = setTimeout(async () => {
+    translationCachePersistTimer = null;
+    try {
+      const serialized = [];
+      for (const [k, entry] of translationCacheMem.entries()) {
+        serialized.push({ k, v: entry.v, t: entry.t });
+      }
+      await chrome.storage.local.set({ [TRANSLATION_CACHE_STORAGE_KEY]: serialized });
+    } catch {
+      // ignore quota/storage error
+    }
+  }, 300);
+}
+
+async function getCachedTranslation(text, sourceLang, targetLang, engine, includeExplanation) {
+  if (!text || text.length > TRANSLATION_CACHE_MAX_TEXT_LEN) return null;
+  await ensureTranslationCacheLoaded();
+
+  const keysToTry = [buildTranslationCacheKey(text, sourceLang, targetLang, engine, includeExplanation)];
+  // If explanation is not requested, an existing entry WITH explanation can also serve it
+  if (!includeExplanation) {
+    keysToTry.push(buildTranslationCacheKey(text, sourceLang, targetLang, engine, true));
+  }
+
+  const now = Date.now();
+  for (const key of keysToTry) {
+    const entry = translationCacheMem.get(key);
+    if (!entry) continue;
+    if (now - entry.t > TRANSLATION_CACHE_TTL_MS) {
+      translationCacheMem.delete(key);
+      schedulePersistTranslationCache();
+      continue;
+    }
+    // Refresh LRU order
+    translationCacheMem.delete(key);
+    translationCacheMem.set(key, { v: entry.v, t: now });
+    return entry.v;
+  }
+  return null;
+}
+
+async function setCachedTranslation(text, sourceLang, targetLang, engine, includeExplanation, result) {
+  if (!text || text.length > TRANSLATION_CACHE_MAX_TEXT_LEN || !result || !result.translatedText) return;
+  await ensureTranslationCacheLoaded();
+
+  const key = buildTranslationCacheKey(text, sourceLang, targetLang, engine, includeExplanation);
+  const { fromCache: _ignore, ...toStore } = result;
+  translationCacheMem.delete(key);
+  translationCacheMem.set(key, { v: toStore, t: Date.now() });
+
+  while (translationCacheMem.size > TRANSLATION_CACHE_MAX) {
+    const oldestKey = translationCacheMem.keys().next().value;
+    translationCacheMem.delete(oldestKey);
+  }
+  schedulePersistTranslationCache();
+}
+
+async function getTranslationCacheStats() {
+  await ensureTranslationCacheLoaded();
+  return { count: translationCacheMem.size };
+}
+
+async function clearTranslationCache() {
+  if (translationCachePersistTimer) {
+    clearTimeout(translationCachePersistTimer);
+    translationCachePersistTimer = null;
+  }
+  translationCacheMem.clear();
+  translationCacheLoaded = true;
+  try {
+    await chrome.storage.local.remove(TRANSLATION_CACHE_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  return { count: 0 };
+}
+
+async function handleTranslate({ text, sourceLang = "auto", targetLang, engineOverride, smartSwap = false, includeExplanation = false, pageContext = "", forceAi = false, bypassCache = false }) {
   const cleaned = (text || "").trim();
   if (!cleaned) {
     throw new Error("请先输入或选中要翻译的内容");
@@ -493,6 +639,20 @@ async function handleTranslate({ text, sourceLang = "auto", targetLang, engineOv
     const needsAi = shouldRouteToAi(cleaned, sourceLang, finalTarget, slangItems, subtext);
     if (!needsAi) {
       effectiveEngine = "youdao";
+    }
+  }
+
+  const wantExplanation = Boolean(includeExplanation && settings.enabledExplanation !== false);
+
+  // Check shared local cache first unless user explicitly requested a fresh / AI re-translation
+  if (!bypassCache && !forceAi) {
+    const cached = await getCachedTranslation(cleaned, sourceLang, finalTarget, effectiveEngine, wantExplanation);
+    if (cached) {
+      return {
+        ...cached,
+        aiAvailable: hasAiKey,
+        fromCache: true
+      };
     }
   }
 
@@ -575,6 +735,9 @@ async function handleTranslate({ text, sourceLang = "auto", targetLang, engineOv
       // Explanation is optional; never fail main translation
     }
   }
+
+  // Save to shared local LRU cache
+  setCachedTranslation(cleaned, sourceLang, finalTarget, effectiveEngine, wantExplanation, result).catch(() => {});
 
   // Increment Vitamin C drop count silently on every successful translation
   addVitaminDrops(1).catch(() => {});

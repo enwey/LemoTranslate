@@ -4,7 +4,19 @@
 // 2. 輸入框即時翻譯 (In-page input/textarea/contenteditable translation via Triple-Space or Alt+T)
 
 (() => {
+  // Bail out cleanly in sandboxed iframes or invalidated contexts where chrome.runtime is unavailable
+  if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.id) {
+    return;
+  }
+
   // Support clean hot re-injection when the extension is updated/reloaded without refreshing tabs
+  const INSTANCE_ID = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    // Cross-isolated-world cleanup signal so previous extension instances cleanly tear down
+    document.dispatchEvent(new CustomEvent("lemon-translate-cleanup", { detail: { instanceId: INSTANCE_ID } }));
+  } catch {
+    // ignore
+  }
   if (typeof window.__LEMON_TRANSLATE_CLEANUP__ === "function") {
     try {
       window.__LEMON_TRANSLATE_CLEANUP__();
@@ -12,16 +24,26 @@
       // ignore cleanup error from previous context
     }
   }
-  const staleHost = document.getElementById("quicktranslate-shadow-host");
-  if (staleHost) staleHost.remove();
+  document.querySelectorAll("#quicktranslate-shadow-host").forEach((el) => el.remove());
 
   window.__QUICK_TRANSLATE_LOADED__ = true;
   const instanceAbort = new AbortController();
   const listenerSignal = instanceAbort.signal;
 
+  document.addEventListener("lemon-translate-cleanup", (e) => {
+    if (e?.detail?.instanceId === INSTANCE_ID) return;
+    if (typeof window.__LEMON_TRANSLATE_CLEANUP__ === "function") {
+      try {
+        window.__LEMON_TRANSLATE_CLEANUP__();
+      } catch {
+        // ignore
+      }
+    }
+  }, { signal: listenerSignal });
+
   function isExtensionContextValid() {
     try {
-      return Boolean(chrome.runtime && chrome.runtime.id);
+      return typeof chrome !== "undefined" && Boolean(chrome.runtime && chrome.runtime.id);
     } catch {
       return false;
     }
@@ -121,6 +143,7 @@
       disconnected: "插件连接中断，请刷新页面",
       noResponse: "未收到翻译响应",
       failed: "翻译失败",
+      cachedTag: "缓存",
       brandName: "柠檬翻译",
       engines: {
         "youdao": "免费 · 有道",
@@ -191,6 +214,7 @@
       disconnected: "插件連線中斷，請重新整理頁面",
       noResponse: "未收到翻譯回應",
       failed: "翻譯失敗",
+      cachedTag: "緩存",
       brandName: "檸檬翻譯",
       engines: {
         "youdao": "免費 · 有道",
@@ -261,6 +285,7 @@
       disconnected: "Extension disconnected, please reload page",
       noResponse: "No translation response",
       failed: "Translation failed",
+      cachedTag: "Cached",
       brandName: "Lemon Translate",
       engines: {
         "youdao": "Free · Youdao",
@@ -276,34 +301,43 @@
 
   let t = I18N[currentUiLocale];
 
-  const LEMON_ICON_URL = chrome.runtime.getURL("icons/icon128.png");
+  function safeGetRuntimeUrl(path) {
+    try {
+      return chrome?.runtime?.getURL ? chrome.runtime.getURL(path) : "";
+    } catch {
+      return "";
+    }
+  }
+
+  const LEMON_ICON_URL = safeGetRuntimeUrl("icons/icon128.png");
   const LEMON_MOOD_URLS = {
     default: LEMON_ICON_URL,
-    shocked: chrome.runtime.getURL("icons/lemon_shocked.png"),
-    detective: chrome.runtime.getURL("icons/lemon_detective.png"),
-    love: chrome.runtime.getURL("icons/lemon_love.png")
+    shocked: safeGetRuntimeUrl("icons/lemon_shocked.png"),
+    detective: safeGetRuntimeUrl("icons/lemon_detective.png"),
+    love: safeGetRuntimeUrl("icons/lemon_love.png")
   };
 
-  const ICONS = {
-    lemonImg: `<img class="qt-lemon-img" src="${LEMON_ICON_URL}" alt="Lemon" draggable="false" />`,
-    kawaiiLemonSvg: `<svg class="qt-lemon-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+  function createKawaiiLemonSvg(idPrefix = "qtLemon") {
+    const bodyGradId = `${idPrefix}BodyGrad`;
+    const leafGradId = `${idPrefix}LeafGrad`;
+    return `<svg class="qt-lemon-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
       <defs>
-        <radialGradient id="qtLemonBodyGrad" cx="38%" cy="32%" r="68%">
+        <radialGradient id="${bodyGradId}" cx="38%" cy="32%" r="68%">
           <stop offset="0%" stop-color="#FEF9C3"/>
           <stop offset="48%" stop-color="#FDE047"/>
           <stop offset="100%" stop-color="#F59E0B"/>
         </radialGradient>
-        <linearGradient id="qtLeafGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <linearGradient id="${leafGradId}" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stop-color="#86EFAC"/>
           <stop offset="100%" stop-color="#22C55E"/>
         </linearGradient>
       </defs>
       <!-- Stem & Leaf -->
       <path d="M32 19 C32 15.5 30.8 13.2 29.8 12" stroke="#92400E" stroke-width="2.6" stroke-linecap="round"/>
-      <path d="M32.4 18.2 C33.5 11.2 40.5 8.5 45.8 10.6 C44.5 16.8 38.6 20 32.4 18.2 Z" fill="url(#qtLeafGrad)"/>
+      <path d="M32.4 18.2 C33.5 11.2 40.5 8.5 45.8 10.6 C44.5 16.8 38.6 20 32.4 18.2 Z" fill="url(#${leafGradId})"/>
       <path d="M34 16.8 C36.8 14.8 40 13.4 42.8 12.4" stroke="#15803D" stroke-width="1.2" stroke-linecap="round" opacity="0.55"/>
       <!-- Chubby Lemon Body with two cute nubs -->
-      <path d="M8.5 36.5 C8.5 33.4 11.2 31.8 12.8 29.5 C16.2 22.8 23.4 18.5 32 18.5 C40.6 18.5 47.8 22.8 51.2 29.5 C52.8 31.8 55.5 33.4 55.5 36.5 C55.5 39.6 52.8 41.2 51.2 43.5 C47.8 50.2 40.6 54.5 32 54.5 C23.4 54.5 16.2 50.2 12.8 43.5 C11.2 41.2 8.5 39.6 8.5 36.5 Z" fill="url(#qtLemonBodyGrad)"/>
+      <path d="M8.5 36.5 C8.5 33.4 11.2 31.8 12.8 29.5 C16.2 22.8 23.4 18.5 32 18.5 C40.6 18.5 47.8 22.8 51.2 29.5 C52.8 31.8 55.5 33.4 55.5 36.5 C55.5 39.6 52.8 41.2 51.2 43.5 C47.8 50.2 40.6 54.5 32 54.5 C23.4 54.5 16.2 50.2 12.8 43.5 C11.2 41.2 8.5 39.6 8.5 36.5 Z" fill="url(#${bodyGradId})"/>
       <!-- Glossy Highlight -->
       <path d="M18.2 27.6 C20.4 24.4 23.8 22.5 27.2 21.8" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" opacity="0.62"/>
       <circle cx="15.8" cy="31.2" r="1.5" fill="#FFFFFF" opacity="0.55"/>
@@ -358,7 +392,12 @@
           <line x1="36.9" y1="33.5" x2="39.9" y2="33.5" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round"/>
         </g>
       </g>
-    </svg>`,
+    </svg>`;
+  }
+
+  const ICONS = {
+    lemonImg: `<img class="qt-lemon-img" src="${LEMON_ICON_URL}" alt="Lemon" draggable="false" />`,
+    kawaiiLemonSvg: createKawaiiLemonSvg("qtTrigger"),
     translateBadge: `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0014.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"/></svg>`,
     speak: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
     copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
@@ -487,12 +526,228 @@
   }
 
   // ==================== Shadow DOM UI Setup ====================
+  const SUPPORTS_POPOVER =
+    typeof HTMLElement !== "undefined" && typeof HTMLElement.prototype.showPopover === "function";
   const host = document.createElement("div");
   host.id = "quicktranslate-shadow-host";
-  host.style.cssText = "all: initial; position: fixed; top: 0; left: 0; z-index: 2147483647; pointer-events: none;";
-  document.documentElement.appendChild(host);
+  if (SUPPORTS_POPOVER) {
+    host.setAttribute("popover", "manual");
+  }
+  host.style.cssText =
+    "all: initial !important; position: fixed !important; top: 0 !important; left: 0 !important; " +
+    "right: auto !important; bottom: auto !important; width: 0 !important; height: 0 !important; " +
+    "margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; " +
+    "overflow: visible !important; z-index: 2147483647 !important; pointer-events: none !important; " +
+    "box-shadow: none !important; opacity: 1 !important; visibility: visible !important; transform: none !important;";
+
+  const shadow = host.attachShadow({ mode: "open" });
+
+  // Top-Layer & Modal-Dialog Layering Manager:
+  // Keeps our Shadow DOM host above native <dialog>.showModal(), [popover], fullscreen,
+  // and high z-index portals, while staying inside active modal dialogs so it is never inert.
+  let isCleanedUp = false;
+  let hostLayerRaf = null;
+  let pendingForcePromote = false;
+  const watchedDialogs = new WeakSet();
+
+  function isModalDialog(el) {
+    if (!el || el.nodeType !== 1 || el.tagName !== "DIALOG" || !el.isConnected) return false;
+    try {
+      return el.matches(":modal");
+    } catch {
+      return el.hasAttribute("open");
+    }
+  }
+
+  function findModalDialogFromEvent(sourceEvent) {
+    if (!sourceEvent) return null;
+    if (isModalDialog(sourceEvent)) return sourceEvent;
+    if (typeof sourceEvent.composedPath === "function") {
+      try {
+        const path = sourceEvent.composedPath();
+        for (const node of path) {
+          if (isModalDialog(node)) return node;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return null;
+  }
+
+  function getTargetHostParent(sourceEvent = null) {
+    if (document.fullscreenElement && document.fullscreenElement.isConnected) {
+      return document.fullscreenElement;
+    }
+    const modalFromEvent = findModalDialogFromEvent(sourceEvent);
+    if (modalFromEvent) return modalFromEvent;
+    try {
+      const openModals = document.querySelectorAll("dialog:modal");
+      for (let i = openModals.length - 1; i >= 0; i--) {
+        if (openModals[i].isConnected) return openModals[i];
+      }
+    } catch {
+      // :modal not supported in older browsers
+    }
+    return document.documentElement || document.body;
+  }
+
+  function ensureHostOnTop(forcePromote = false, sourceEvent = null) {
+    if (isCleanedUp) return;
+    if (!isExtensionContextValid()) {
+      window.__LEMON_TRANSLATE_CLEANUP__?.();
+      return;
+    }
+    const targetParent = getTargetHostParent(sourceEvent);
+    if (!targetParent) return;
+
+    const moved = host.parentNode !== targetParent;
+    if (moved) {
+      try {
+        targetParent.appendChild(host);
+      } catch {
+        return;
+      }
+      if (targetParent.tagName === "DIALOG" && !watchedDialogs.has(targetParent)) {
+        watchedDialogs.add(targetParent);
+        targetParent.addEventListener("close", () => {
+          scheduleHostLayerSync(true);
+        }, { signal: listenerSignal });
+      }
+    }
+
+    if (SUPPORTS_POPOVER) {
+      let isOpen = false;
+      try {
+        isOpen = host.matches(":popover-open");
+      } catch {
+        isOpen = false;
+      }
+      const hasFocusInside = Boolean(shadow.activeElement);
+      if (!isOpen) {
+        try {
+          host.showPopover();
+        } catch {
+          // ignore if host cannot enter top layer yet
+        }
+      } else if (forcePromote && !hasFocusInside) {
+        try {
+          host.hidePopover();
+          host.showPopover();
+        } catch {
+          // ignore
+        }
+      }
+    } else if (!moved && forcePromote && targetParent.lastElementChild !== host) {
+      try {
+        targetParent.appendChild(host);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  function scheduleHostLayerSync(forcePromote = false) {
+    if (isCleanedUp) return;
+    if (!isExtensionContextValid()) {
+      window.__LEMON_TRANSLATE_CLEANUP__?.();
+      return;
+    }
+    if (forcePromote) pendingForcePromote = true;
+    if (hostLayerRaf !== null) return;
+    hostLayerRaf = requestAnimationFrame(() => {
+      hostLayerRaf = null;
+      const shouldForce = pendingForcePromote;
+      pendingForcePromote = false;
+      ensureHostOnTop(shouldForce);
+    });
+  }
+
+  ensureHostOnTop(true);
+
+  const hostLayerObserver = new MutationObserver((mutations) => {
+    if (isCleanedUp) return;
+    if (!isExtensionContextValid()) {
+      window.__LEMON_TRANSLATE_CLEANUP__?.();
+      return;
+    }
+    if (!host.isConnected) {
+      ensureHostOnTop(true);
+      return;
+    }
+    let needSync = false;
+    for (const m of mutations) {
+      if (m.type === "attributes") {
+        if (m.target && m.target.tagName === "DIALOG") {
+          needSync = true;
+          break;
+        }
+      } else if (m.type === "childList" && m.addedNodes.length > 0) {
+        for (const node of m.addedNodes) {
+          if (node.nodeType !== 1 || node === host) continue;
+          if (
+            node.tagName === "DIALOG" ||
+            node.hasAttribute("popover") ||
+            node.getAttribute("role") === "dialog" ||
+            node.getAttribute("aria-modal") === "true" ||
+            (node.childElementCount > 0 && node.querySelector("dialog[open], [popover]"))
+          ) {
+            needSync = true;
+            break;
+          }
+        }
+        if (needSync) break;
+      }
+    }
+    if (needSync) {
+      scheduleHostLayerSync(true);
+    }
+  });
+
+  if (document.documentElement) {
+    hostLayerObserver.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["open"]
+    });
+  }
+
+  document.addEventListener("fullscreenchange", () => {
+    ensureHostOnTop(true);
+  }, { signal: listenerSignal });
+
+  document.addEventListener("toggle", (e) => {
+    if (e.target !== host) {
+      scheduleHostLayerSync(true);
+    }
+  }, { capture: true, signal: listenerSignal });
+
+  // Prevent pointer/mouse clicks inside Lemon Translate UI from bubbling out to webpage
+  // modals (e.g. Radix UI / MUI / Headless UI outside-click dismiss handlers).
+  for (const evtName of ["pointerdown", "mousedown", "mouseup", "click"]) {
+    host.addEventListener(evtName, (e) => {
+      if (evtName === "mousedown" && typeof pageFabWrap !== "undefined" && typeof pageMenu !== "undefined") {
+        if (!e.composedPath().includes(pageFabWrap)) {
+          pageMenu.classList.remove("qt-open");
+          pageFabWrap.classList.remove("qt-docked-open");
+        }
+      }
+      e.stopPropagation();
+    }, { signal: listenerSignal });
+  }
 
   window.__LEMON_TRANSLATE_CLEANUP__ = () => {
+    isCleanedUp = true;
+    try {
+      hostLayerObserver.disconnect();
+    } catch {
+      // ignore
+    }
+    if (hostLayerRaf !== null) {
+      cancelAnimationFrame(hostLayerRaf);
+      hostLayerRaf = null;
+    }
     try {
       if (typeof stopPageTranslation === "function") stopPageTranslation();
     } catch {
@@ -506,13 +761,30 @@
     host.remove();
   };
 
-  const shadow = host.attachShadow({ mode: "open" });
-
   const style = document.createElement("style");
   style.textContent = `
     :host {
       all: initial;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", Roboto, sans-serif;
+    }
+
+    :host(:popover-open) {
+      display: block !important;
+      inset: 0 auto auto 0 !important;
+      width: 0 !important;
+      height: 0 !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: 0 !important;
+      background: transparent !important;
+      overflow: visible !important;
+    }
+
+    :host::backdrop {
+      display: none !important;
+      background: transparent !important;
+      backdrop-filter: none !important;
+      pointer-events: none !important;
     }
 
     * {
@@ -521,6 +793,7 @@
 
     .qt-trigger {
       position: fixed;
+      z-index: 2147483647;
       pointer-events: auto;
       display: none;
       align-items: center;
@@ -797,6 +1070,7 @@
 
     .qt-card {
       position: fixed;
+      z-index: 2147483647;
       pointer-events: auto;
       display: none;
       flex-direction: column;
@@ -1356,23 +1630,45 @@
 
     .qt-page-fab {
       position: relative;
-      width: 42px;
-      height: 42px;
+      width: 40px;
+      height: 40px;
       border-radius: 50%;
-      border: 1.5px solid #fde047;
+      border: 1.5px solid #fde68a;
       background: #fffbeb;
-      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(234, 179, 8, 0.22);
+      box-shadow: 0 4px 14px rgba(217, 119, 6, 0.2), 0 1px 4px rgba(0, 0, 0, 0.06);
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: grab;
       padding: 0;
+      overflow: visible;
+      transform-origin: center center;
       transition: box-shadow 0.18s ease, border-color 0.18s ease, transform 0.14s ease;
+    }
+
+    .qt-page-fab.qt-jelly-in {
+      animation: qtBgFadeIn 0.18s ease-out forwards;
+    }
+
+    .qt-page-fab.qt-jelly-in .qt-lemon-svg {
+      animation: qtJellyIn 0.62s linear forwards;
+    }
+
+    .qt-page-fab.qt-jelly-squish .qt-lemon-svg {
+      animation: qtJellySquish 0.48s linear forwards;
     }
 
     .qt-page-fab:hover {
       border-color: #facc15;
-      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(234, 179, 8, 0.34);
+      box-shadow: 0 6px 18px rgba(217, 119, 6, 0.3), 0 2px 6px rgba(0, 0, 0, 0.09);
+    }
+
+    .qt-page-fab:hover .qt-lemon-svg {
+      transform: scale(1.06);
+    }
+
+    .qt-page-fab:active .qt-lemon-svg {
+      transform: scale(0.95);
     }
 
     .qt-page-fab.qt-dragging {
@@ -1386,21 +1682,12 @@
       box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22), 0 6px 18px rgba(15, 23, 42, 0.16);
     }
 
-    .qt-page-fab img {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      object-fit: cover;
-      pointer-events: none;
-      display: block;
-    }
-
     .qt-page-fab-badge {
       position: absolute;
-      right: -2px;
-      bottom: -2px;
-      width: 17px;
-      height: 17px;
+      right: -1px;
+      bottom: -1px;
+      width: 15px;
+      height: 15px;
       border-radius: 50%;
       background: linear-gradient(145deg, #4ade80, #22c55e);
       color: #ffffff;
@@ -1408,12 +1695,13 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      box-shadow: 0 1px 3px rgba(21, 128, 61, 0.28);
       pointer-events: none;
     }
 
     .qt-page-fab-badge svg {
-      width: 10px;
-      height: 10px;
+      width: 9px;
+      height: 9px;
     }
 
     .qt-page-mode-btn {
@@ -1850,35 +2138,145 @@
 
     .qt-toast {
       position: fixed;
+      z-index: 2147483647;
       right: 20px;
       bottom: 20px;
       pointer-events: auto;
       display: none;
       align-items: center;
-      gap: 10px;
-      background: #0f172a;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(8px);
       color: #f8fafc;
-      padding: 10px 14px;
-      border-radius: 10px;
-      font-size: 13px;
-      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+      padding: 9px 13px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      font-size: 12.5px;
+      line-height: 1.4;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.3);
       animation: qtFadeIn 0.16s ease-out;
-      max-width: 360px;
+      max-width: min(520px, calc(100vw - 32px));
+    }
+
+    .qt-toast-msg {
+      color: #f8fafc;
+      font-weight: 500;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
+    .qt-toast-actions {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-left: auto;
     }
 
     .qt-toast-undo {
-      background: rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.13);
       color: #ffffff;
-      border: none;
-      border-radius: 6px;
-      padding: 3px 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 7px;
+      padding: 4px 9px;
       font-size: 12px;
+      line-height: 1.3;
+      white-space: nowrap;
+      flex-shrink: 0;
       cursor: pointer;
       font-family: inherit;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
     }
 
     .qt-toast-undo:hover {
       background: rgba(255, 255, 255, 0.24);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    .qt-toast-undo:active {
+      transform: scale(0.96);
+    }
+
+    /* Card Skeleton Loading State */
+    .qt-loading-skeleton {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 4px 0 2px;
+    }
+
+    .qt-loading-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #64748b;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+
+    .qt-skel-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .qt-skel-line {
+      height: 12px;
+      border-radius: 6px;
+      background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+      background-size: 200% 100%;
+      animation: qtShimmer 1.25s ease-in-out infinite;
+    }
+
+    .qt-skel-line.qt-skel-lg { width: 92%; height: 14px; }
+    .qt-skel-line.qt-skel-md { width: 74%; }
+    .qt-skel-line.qt-skel-sm { width: 46%; height: 10px; }
+
+    @keyframes qtShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    /* In-page Input Translating Indicator */
+    .qt-input-loading-ring {
+      position: fixed;
+      z-index: 2147483646;
+      pointer-events: none;
+      display: none;
+      border: 1.5px solid rgba(245, 158, 11, 0.85);
+      box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+      background: linear-gradient(90deg, rgba(254, 249, 195, 0.06) 0%, rgba(250, 204, 21, 0.16) 50%, rgba(254, 249, 195, 0.06) 100%);
+      background-size: 200% 100%;
+      animation: qtShimmer 1.3s ease-in-out infinite;
+    }
+
+    .qt-input-loading-pill {
+      position: fixed;
+      z-index: 2147483647;
+      pointer-events: none;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.9);
+      color: #fef9c3;
+      border: 1px solid rgba(250, 204, 21, 0.4);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.3;
+      white-space: nowrap;
+      animation: qtFadeIn 0.12s ease-out;
+    }
+
+    .qt-input-loading-pill .qt-spinner {
+      width: 11px;
+      height: 11px;
+      border-width: 1.8px;
+      border-color: rgba(254, 240, 138, 0.28);
+      border-top-color: #facc15;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -1909,6 +2307,13 @@
       .qt-detected:hover {
         background: rgba(30, 41, 59, 0.9);
         color: #f8fafc;
+      }
+      .qt-loading-head {
+        color: #94a3b8;
+      }
+      .qt-skel-line {
+        background: linear-gradient(90deg, #334155 25%, #475569 50%, #334155 75%);
+        background-size: 200% 100%;
       }
       .qt-source-select {
         color: #cbd5e1;
@@ -2105,6 +2510,8 @@
   const triggerBtn = document.createElement("button");
   triggerBtn.className = "qt-trigger";
   triggerBtn.title = t.triggerTitle;
+  triggerBtn.setAttribute("draggable", "false");
+  triggerBtn.addEventListener("dragstart", (e) => e.preventDefault());
   triggerBtn.innerHTML = `
     <span class="qt-trigger-avatar">${ICONS.kawaiiLemonSvg}</span>
     <span class="qt-trigger-badge" aria-hidden="true">${ICONS.translateBadge}</span>
@@ -2180,6 +2587,15 @@
   toast.className = "qt-toast";
   shadow.appendChild(toast);
 
+  // In-page input translating status overlay (ring + pill anchored to active input)
+  const inputLoadingRing = document.createElement("div");
+  inputLoadingRing.className = "qt-input-loading-ring";
+  shadow.appendChild(inputLoadingRing);
+
+  const inputLoadingPill = document.createElement("div");
+  inputLoadingPill.className = "qt-input-loading-pill";
+  shadow.appendChild(inputLoadingPill);
+
   // Mini tooltip for reverse word-swap review
   const swapTip = document.createElement("div");
   swapTip.className = "qt-swap-tip";
@@ -2204,8 +2620,7 @@
   pageFabWrap.className = "qt-page-fab-wrap";
   pageFabWrap.innerHTML = `
     <button class="qt-page-fab" type="button" title="${t.pageBtnTitle}" aria-label="${t.pageBtnTitle}">
-      <img src="${LEMON_ICON_URL}" alt="Lemon" draggable="false" />
-      <span class="qt-page-fab-acc" aria-hidden="true"></span>
+      <span class="qt-trigger-avatar">${createKawaiiLemonSvg("qtPageFab")}</span>
       <span class="qt-page-fab-badge" aria-hidden="true">${ICONS.translateBadge}</span>
     </button>
     <button class="qt-page-mode-btn" type="button" title="${t.pageModeTitle}" aria-label="${t.pageModeTitle}">
@@ -2241,8 +2656,10 @@
   const brandAvatarEl = card.querySelector(".qt-brand-avatar");
   const brandAvatarImgEl = card.querySelector(".qt-brand-avatar .qt-lemon-img");
   const brandMoodPillEl = card.querySelector(".qt-mood-pill");
-  const pageFabAccEl = pageFabWrap.querySelector(".qt-page-fab-acc");
-  const pageFabImgEl = pageFabWrap.querySelector(".qt-page-fab img");
+  const pageFabLemonSvg = pageFabBtn.querySelector(".qt-lemon-svg");
+  const pageFabFaceEl = pageFabBtn.querySelector(".qt-face");
+  const pageFabEyesEl = pageFabBtn.querySelector(".qt-eyes");
+  const pageFabSparklesEl = pageFabBtn.querySelector(".qt-eye-sparkles");
   const triggerLemonSvg = triggerBtn.querySelector(".qt-lemon-svg");
   const brandTextEl = card.querySelector(".qt-brand-text");
   const langBarEl = card.querySelector(".qt-lang-bar");
@@ -2290,19 +2707,12 @@
   function applyAccessoryToSvgs(acc) {
     activeAccessory = acc || "none";
     const classes = ["qt-equip-bow", "qt-equip-headphones", "qt-equip-sunglasses", "qt-equip-crown"];
-    if (triggerLemonSvg) {
-      triggerLemonSvg.classList.remove(...classes);
+    for (const svgEl of [triggerLemonSvg, pageFabLemonSvg]) {
+      if (!svgEl) continue;
+      svgEl.classList.remove(...classes);
       if (activeAccessory && activeAccessory !== "none") {
-        triggerLemonSvg.classList.add(`qt-equip-${activeAccessory}`);
+        svgEl.classList.add(`qt-equip-${activeAccessory}`);
       }
-    }
-    if (pageFabAccEl) {
-      const icon = activeAccessory === "sunglasses" ? "" : (ACC_EMOJI_MAP[activeAccessory] || "");
-      pageFabAccEl.textContent = icon;
-      pageFabAccEl.style.display = icon ? "block" : "none";
-    }
-    if (pageFabImgEl) {
-      pageFabImgEl.src = activeAccessory === "sunglasses" ? LEMON_MOOD_URLS.detective : LEMON_MOOD_URLS.default;
     }
   }
 
@@ -2455,8 +2865,16 @@
     toast.innerHTML = "";
 
     const msgSpan = document.createElement("span");
+    msgSpan.className = "qt-toast-msg";
     msgSpan.textContent = message;
     toast.appendChild(msgSpan);
+
+    const hasActions = (Array.isArray(extraButtons) && extraButtons.length > 0) || Boolean(softenAction) || Boolean(undoTarget);
+    const actionsWrap = hasActions ? document.createElement("div") : null;
+    if (actionsWrap) {
+      actionsWrap.className = "qt-toast-actions";
+      toast.appendChild(actionsWrap);
+    }
 
     if (Array.isArray(extraButtons)) {
       for (const b of extraButtons) {
@@ -2467,7 +2885,7 @@
           e.stopPropagation();
           b.onClick();
         });
-        toast.appendChild(btn);
+        actionsWrap.appendChild(btn);
       }
     }
 
@@ -2479,7 +2897,7 @@
         e.stopPropagation();
         softenAction();
       });
-      toast.appendChild(softenBtn);
+      actionsWrap.appendChild(softenBtn);
     }
 
     if (undoTarget) {
@@ -2490,9 +2908,10 @@
         e.stopPropagation();
         revertInputTranslation(undoTarget);
       });
-      toast.appendChild(undoBtn);
+      actionsWrap.appendChild(undoBtn);
     }
 
+    ensureHostOnTop(true);
     toast.style.display = "flex";
     if (duration > 0) {
       toastTimer = setTimeout(() => {
@@ -2502,9 +2921,10 @@
   }
 
   // ==================== Feature 1: 劃詞翻譯 ====================
-  function updateLemonEyes(clientX, clientY) {
-    if (!isTriggerVisible || !lemonFaceEl) return;
-    const rect = triggerBtn.getBoundingClientRect();
+  function updateLemonMascotEyes(containerEl, faceEl, eyesEl, sparklesEl, clientX, clientY) {
+    if (!containerEl || !faceEl) return;
+    const rect = containerEl.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     const dx = clientX - cx;
@@ -2512,9 +2932,9 @@
     const dist = Math.hypot(dx, dy);
 
     if (dist < 1) {
-      lemonFaceEl.style.transform = "translate(0px, 0px)";
-      if (lemonEyesEl) lemonEyesEl.style.transform = "translate(0px, 0px)";
-      if (lemonSparklesEl) lemonSparklesEl.style.transform = "translate(0px, 0px)";
+      faceEl.style.transform = "translate(0px, 0px)";
+      if (eyesEl) eyesEl.style.transform = "translate(0px, 0px)";
+      if (sparklesEl) sparklesEl.style.transform = "translate(0px, 0px)";
       return;
     }
 
@@ -2523,28 +2943,38 @@
     // Whole face (cheeks + mouth + eyes) turns naturally toward cursor
     const faceX = Math.cos(angle) * 2.2 * strength;
     const faceY = Math.sin(angle) * 1.6 * strength;
-    lemonFaceEl.style.transform = `translate(${faceX.toFixed(2)}px, ${faceY.toFixed(2)}px)`;
+    faceEl.style.transform = `translate(${faceX.toFixed(2)}px, ${faceY.toFixed(2)}px)`;
 
     // Subtle extra parallax on eyes & sparkles for lively depth
-    if (lemonEyesEl) {
+    if (eyesEl) {
       const eyeX = Math.cos(angle) * 0.7 * strength;
       const eyeY = Math.sin(angle) * 0.5 * strength;
-      lemonEyesEl.style.transform = `translate(${eyeX.toFixed(2)}px, ${eyeY.toFixed(2)}px)`;
+      eyesEl.style.transform = `translate(${eyeX.toFixed(2)}px, ${eyeY.toFixed(2)}px)`;
     }
-    if (lemonSparklesEl) {
+    if (sparklesEl) {
       const spX = Math.cos(angle) * 0.45 * strength;
       const spY = Math.sin(angle) * 0.35 * strength;
-      lemonSparklesEl.style.transform = `translate(${spX.toFixed(2)}px, ${spY.toFixed(2)}px)`;
+      sparklesEl.style.transform = `translate(${spX.toFixed(2)}px, ${spY.toFixed(2)}px)`;
+    }
+  }
+
+  function updateLemonEyes(clientX, clientY) {
+    if (isTriggerVisible) {
+      updateLemonMascotEyes(triggerBtn, lemonFaceEl, lemonEyesEl, lemonSparklesEl, clientX, clientY);
+    }
+    if (window.self === window.top && pageFabWrap.style.display !== "none") {
+      updateLemonMascotEyes(pageFabBtn, pageFabFaceEl, pageFabEyesEl, pageFabSparklesEl, clientX, clientY);
     }
   }
 
   document.addEventListener("mousemove", (e) => {
-    if (isTriggerVisible) {
+    if (isTriggerVisible || (window.self === window.top && pageFabWrap.style.display !== "none")) {
       updateLemonEyes(e.clientX, e.clientY);
     }
   }, { passive: true, signal: listenerSignal });
 
-  function showTriggerAt(x, y, mouseX, mouseY) {
+  function showTriggerAt(x, y, mouseX, mouseY, sourceEvent = null) {
+    ensureHostOnTop(true, sourceEvent);
     if (triggerInTimer) {
       clearTimeout(triggerInTimer);
       triggerInTimer = null;
@@ -2611,7 +3041,9 @@
     return parts.join(" | ").slice(0, 260);
   }
 
-  async function openCardAndTranslate(text, rect, explicitTargetLang = null, keepPosition = false, explicitSourceLang = null, forceAi = false) {
+  let activeTranslateReqId = 0;
+
+  async function openCardAndTranslate(text, rect, explicitTargetLang = null, keepPosition = false, explicitSourceLang = null, forceAi = false, bypassCache = false) {
     hideTrigger(true);
     const cleaned = (text || "").trim();
     if (!cleaned) {
@@ -2619,6 +3051,7 @@
       return;
     }
 
+    const reqId = ++activeTranslateReqId;
     currentSelectionText = cleaned;
     currentSelectionRect = rect;
     currentTranslatedText = "";
@@ -2631,7 +3064,6 @@
     if (sourceInput.value !== cleaned) {
       sourceInput.value = cleaned;
     }
-    autoResizeSourceInput();
 
     const sourceLang = explicitSourceLang || (keepPosition ? sourceSelect.value : "auto");
     const targetLang = explicitTargetLang || settings.selectionTargetLang || SYSTEM_TARGET_LANG;
@@ -2654,9 +3086,16 @@
     retranslateBtn.disabled = true;
 
     bodyEl.innerHTML = `
-      <div class="qt-loading">
-        <div class="qt-spinner"></div>
-        <span>${escapeHtml(t.translating)}</span>
+      <div class="qt-loading-skeleton">
+        <div class="qt-loading-head">
+          <div class="qt-spinner"></div>
+          <span>${escapeHtml(t.translating)}</span>
+        </div>
+        <div class="qt-skel-lines" aria-hidden="true">
+          <div class="qt-skel-line qt-skel-lg"></div>
+          <div class="qt-skel-line qt-skel-md"></div>
+          <div class="qt-skel-line qt-skel-sm"></div>
+        </div>
       </div>
     `;
 
@@ -2666,13 +3105,17 @@
         x: parseFloat(card.style.left) || 12,
         y: parseFloat(card.style.top) || 12
       };
+      autoResizeSourceInput();
     } else {
+      ensureHostOnTop(true);
       const baseLeft = rect ? rect.left : window.innerWidth / 2 - 180;
       const baseTop = rect ? rect.bottom + 10 : 80;
-      pos = clampPosition(baseLeft, baseTop, 360, 260);
+      card.style.display = "flex";
+      autoResizeSourceInput();
+      const initialRect = card.getBoundingClientRect();
+      pos = clampPosition(baseLeft, baseTop, initialRect.width || 360, initialRect.height || 220);
       card.style.left = `${pos.x}px`;
       card.style.top = `${pos.y}px`;
-      card.style.display = "flex";
     }
 
     try {
@@ -2684,8 +3127,11 @@
         smartSwap: !explicitTargetLang && sourceLang === "auto",
         includeExplanation: settings.enabledExplanation !== false,
         pageContext,
-        forceAi
+        forceAi,
+        bypassCache
       });
+
+      if (reqId !== activeTranslateReqId) return;
 
       currentTranslatedText = res.translatedText;
       currentPhonetic = res.phonetic || "";
@@ -2719,7 +3165,10 @@
       } else {
         langBarEl.classList.add("qt-has-source-select");
       }
-      engineTag.textContent = t.engines[res.engine] || res.engine || "";
+      const baseEngineLabel = t.engines[res.engine] || res.engine || "";
+      engineTag.textContent = res.fromCache
+        ? `${baseEngineLabel ? `${baseEngineLabel} · ` : ""}⚡ ${t.cachedTag}`
+        : baseEngineLabel;
       engineTag.className = res.engine === "openai"
         ? "qt-engine-tag qt-engine-ai"
         : "qt-engine-tag qt-engine-free";
@@ -2793,11 +3242,14 @@
       card.style.left = `${adjusted.x}px`;
       card.style.top = `${adjusted.y}px`;
     } catch (err) {
+      if (reqId !== activeTranslateReqId) return;
       langBarEl.classList.add("qt-has-source-select");
       if (sourceAutoOption) sourceAutoOption.textContent = t.auto;
       bodyEl.innerHTML = `<div class="qt-error">${escapeHtml(err.message || t.failed)}</div>`;
     } finally {
-      retranslateBtn.disabled = false;
+      if (reqId === activeTranslateReqId) {
+        retranslateBtn.disabled = false;
+      }
     }
   }
 
@@ -2838,7 +3290,7 @@
   function triggerRetranslateFromInput() {
     const edited = sourceInput.value.trim();
     if (!edited) return;
-    openCardAndTranslate(edited, currentSelectionRect, targetSelect.value, true, sourceSelect.value);
+    openCardAndTranslate(edited, currentSelectionRect, targetSelect.value, true, sourceSelect.value, false, true);
   }
 
   retranslateBtn.addEventListener("click", (e) => {
@@ -3381,6 +3833,7 @@
     }
 
     const targetLang = settings.selectionTargetLang || SYSTEM_TARGET_LANG;
+    ensureHostOnTop(true, e);
     miniBubbleEl.innerHTML = `<span>🍋</span><span>${escapeHtml(t.translating)}</span>`;
     miniBubbleEl.style.display = "flex";
     const initPos = clampPosition(rect.left, rect.top - 36, 180, 32);
@@ -3413,11 +3866,58 @@
     });
   });
 
+  // Track whether mousedown began inside our own UI or whether selection actually changed
+  let mouseDownStartedInHost = false;
+  let selectionChangedSinceMouseDown = false;
+  let mouseDownSelectionText = "";
+
+  document.addEventListener("mousedown", (e) => {
+    mouseDownStartedInHost = e.composedPath().includes(host);
+    selectionChangedSinceMouseDown = false;
+    const sel = window.getSelection();
+    mouseDownSelectionText = sel ? sel.toString().trim() : "";
+  }, { capture: true, signal: listenerSignal });
+
+  function hasNonEmptyPageSelection() {
+    const active = document.activeElement;
+    if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
+      try {
+        const start = active.selectionStart;
+        const end = active.selectionEnd;
+        if (typeof start === "number" && typeof end === "number") {
+          return end > start && (active.value || "").slice(start, end).trim().length > 0;
+        }
+      } catch {
+        // fallback to window.getSelection for input types without selectionStart
+      }
+    }
+    const sel = window.getSelection();
+    return Boolean(sel && sel.toString().trim().length > 0);
+  }
+
+  document.addEventListener("selectionchange", () => {
+    selectionChangedSinceMouseDown = true;
+    if (isTriggerVisible && !shadow.activeElement && !hasNonEmptyPageSelection()) {
+      hideTrigger();
+    }
+  }, { signal: listenerSignal });
+
+  // Hide selection trigger immediately if user deletes, cuts, or edits text in a webpage input
+  document.addEventListener("input", (e) => {
+    if (!isTriggerVisible) return;
+    if (e.composedPath().includes(host)) return;
+    hideTrigger();
+  }, { capture: true, signal: listenerSignal });
+
   // Listen for mouseup to detect text selection
   document.addEventListener("mouseup", (e) => {
     if (!isExtensionContextValid()) return;
-    // Ignore clicks inside our own shadow UI
-    if (e.composedPath().includes(host)) return;
+    if (e.button !== 0) return;
+    const startedInHost = mouseDownStartedInHost;
+    mouseDownStartedInHost = false;
+    // Ignore clicks/drags that started or ended inside our own shadow UI
+    if (startedInHost || e.composedPath().includes(host)) return;
+    const modalFromEvent = findModalDialogFromEvent(e);
 
     setTimeout(() => {
       if (!settings.enabledSelection) return;
@@ -3437,6 +3937,11 @@
         return;
       }
 
+      // Do not reposition or re-trigger the icon if the selection did not actually change
+      if (!selectionChangedSinceMouseDown && text === mouseDownSelectionText) {
+        return;
+      }
+
       let rect = null;
       if (sel.rangeCount > 0) {
         const rangeRect = sel.getRangeAt(0).getBoundingClientRect();
@@ -3452,11 +3957,12 @@
       currentSelectionRect = rect;
 
       if (settings.autoTranslateSelection) {
+        ensureHostOnTop(true, modalFromEvent);
         openCardAndTranslate(text, rect);
       } else if (settings.triggerFollowMouse !== false) {
-        showTriggerAt(e.clientX + 10, e.clientY + 12, e.clientX, e.clientY);
+        showTriggerAt(e.clientX + 10, e.clientY + 12, e.clientX, e.clientY, modalFromEvent);
       } else {
-        showTriggerAt(rect.right + 6, rect.bottom + 6, e.clientX, e.clientY);
+        showTriggerAt(rect.right + 6, rect.bottom + 6, e.clientX, e.clientY, modalFromEvent);
       }
     }, 10);
   });
@@ -3474,17 +3980,19 @@
   });
 
   // Context menu message from background
-  chrome.runtime.onMessage.addListener((message) => {
-    if (message?.type === "CONTEXT_MENU_TRANSLATE" && message.text) {
-      const sel = window.getSelection();
-      let rect = null;
-      if (sel && sel.rangeCount > 0) {
-        const r = sel.getRangeAt(0).getBoundingClientRect();
-        if (r.width > 0 || r.height > 0) rect = r;
+  if (chrome.runtime?.onMessage?.addListener) {
+    chrome.runtime.onMessage.addListener((message) => {
+      if (message?.type === "CONTEXT_MENU_TRANSLATE" && message.text) {
+        const sel = window.getSelection();
+        let rect = null;
+        if (sel && sel.rangeCount > 0) {
+          const r = sel.getRangeAt(0).getBoundingClientRect();
+          if (r.width > 0 || r.height > 0) rect = r;
+        }
+        openCardAndTranslate(message.text, rect);
       }
-      openCardAndTranslate(message.text, rect);
-    }
-  });
+    });
+  }
 
   // ==================== Feature 2: 網頁輸入框即時翻譯 ====================
   function isTranslatableEditable(el) {
@@ -3550,6 +4058,68 @@
   }
 
   let translatingInput = false;
+  let activeInputLoadingEl = null;
+
+  function positionInputLoadingOverlay() {
+    if (!activeInputLoadingEl || !activeInputLoadingEl.isConnected) {
+      hideInputLoadingOverlay();
+      return;
+    }
+    const r = activeInputLoadingEl.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) {
+      inputLoadingRing.style.display = "none";
+      inputLoadingPill.style.display = "none";
+      return;
+    }
+    let radius = "8px";
+    try {
+      const cs = window.getComputedStyle(activeInputLoadingEl);
+      if (cs && cs.borderRadius && cs.borderRadius !== "0px") {
+        radius = cs.borderRadius;
+      }
+    } catch {
+      // ignore
+    }
+    inputLoadingRing.style.left = `${r.left}px`;
+    inputLoadingRing.style.top = `${r.top}px`;
+    inputLoadingRing.style.width = `${r.width}px`;
+    inputLoadingRing.style.height = `${r.height}px`;
+    inputLoadingRing.style.borderRadius = radius;
+    inputLoadingRing.style.display = "block";
+
+    inputLoadingPill.style.display = "inline-flex";
+    const pr = inputLoadingPill.getBoundingClientRect();
+    // Place pill neatly inside right edge of the input; if input is narrow/short, float cleanly above its top-right corner
+    const fitsInside = r.width >= pr.width + 24 && r.height >= pr.height + 8;
+    const rawX = fitsInside ? (r.right - pr.width - 8) : (r.right - pr.width);
+    const rawY = fitsInside
+      ? (r.height > 54 ? r.bottom - pr.height - 8 : r.top + (r.height - pr.height) / 2)
+      : (r.top - pr.height - 6);
+    const clamped = clampPosition(rawX, rawY, pr.width, pr.height);
+    inputLoadingPill.style.left = `${clamped.x}px`;
+    inputLoadingPill.style.top = `${clamped.y}px`;
+  }
+
+  function showInputLoadingOverlay(el, labelText) {
+    activeInputLoadingEl = el;
+    ensureHostOnTop(true);
+    inputLoadingPill.innerHTML = `<span class="qt-spinner" aria-hidden="true"></span><span>${escapeHtml(labelText)}</span>`;
+    positionInputLoadingOverlay();
+  }
+
+  function hideInputLoadingOverlay() {
+    activeInputLoadingEl = null;
+    inputLoadingRing.style.display = "none";
+    inputLoadingPill.style.display = "none";
+  }
+
+  window.addEventListener("scroll", () => {
+    if (activeInputLoadingEl) positionInputLoadingOverlay();
+  }, { capture: true, passive: true, signal: listenerSignal });
+
+  window.addEventListener("resize", () => {
+    if (activeInputLoadingEl) positionInputLoadingOverlay();
+  }, { passive: true, signal: listenerSignal });
 
   async function translateInputElement(el, stripTrailingSpaces = false) {
     if (translatingInput || !isTranslatableEditable(el)) return;
@@ -3559,7 +4129,7 @@
     if (!cleanedText) return;
 
     translatingInput = true;
-    showToast(t.inputTranslating, { duration: 0 });
+    showInputLoadingOverlay(el, t.inputTranslating);
 
     try {
       const targetLang = settings.inputTargetLang || "en";
@@ -3583,12 +4153,13 @@
               showToast(t.disconnected, { duration: 2600 });
               return;
             }
-            showToast(t.toneRewriting, { duration: 0 });
+            showInputLoadingOverlay(el, t.toneRewriting);
             try {
               chrome.runtime.sendMessage({
                 type: "REWRITE_TONE",
                 payload: { text: getEditableText(el), tone: toneKey }
               }, (rwResp) => {
+                hideInputLoadingOverlay();
                 if (!chrome.runtime.lastError && rwResp?.ok && rwResp.data?.text) {
                   setEditableText(el, rwResp.data.text);
                   showToast(`${t.toneDone} (${label})`, { duration: 3200, undoTarget: el });
@@ -3597,6 +4168,7 @@
                 }
               });
             } catch {
+              hideInputLoadingOverlay();
               showToast(t.disconnected, { duration: 2600 });
             }
           }
@@ -3625,6 +4197,7 @@
     } catch (err) {
       showToast(`${t.inputFailedPrefix}${err.message || t.failed}`, { duration: 3500 });
     } finally {
+      hideInputLoadingOverlay();
       translatingInput = false;
     }
   }
@@ -3853,7 +4426,8 @@
             span.dataset.en = pair.en;
             span.dataset.revealed = "0";
 
-            span.addEventListener("mouseenter", () => {
+            span.addEventListener("mouseenter", (e) => {
+              ensureHostOnTop(true, e);
               const r = span.getBoundingClientRect();
               swapTip.innerHTML = `<div class="qt-swap-tip-orig">🍋 ${escapeHtml(pair.zh)} · ${escapeHtml(pair.en)}</div><div class="qt-swap-tip-sub">${escapeHtml(t.swapTipHint)}</div>`;
               swapTip.style.display = "flex";
@@ -4073,10 +4647,31 @@
     }
   }
 
+  let pageFabAnimTimer = null;
+
+  function playPageFabJelly(animClass = "qt-jelly-squish", durationMs = 500) {
+    if (pageFabAnimTimer) {
+      clearTimeout(pageFabAnimTimer);
+      pageFabAnimTimer = null;
+    }
+    pageFabBtn.classList.remove("qt-jelly-in", "qt-jelly-squish");
+    void pageFabBtn.offsetWidth;
+    pageFabBtn.classList.add(animClass);
+    pageFabAnimTimer = setTimeout(() => {
+      pageFabBtn.classList.remove(animClass);
+      pageFabAnimTimer = null;
+    }, durationMs);
+  }
+
   function syncPageFabVisibility() {
     if (window.self !== window.top) return;
-    pageFabWrap.style.display = settings.enabledPageTranslateBtn === false ? "none" : "flex";
+    const wasHidden = pageFabWrap.style.display === "none" || !pageFabWrap.style.display;
+    const shouldShow = settings.enabledPageTranslateBtn !== false;
+    pageFabWrap.style.display = shouldShow ? "flex" : "none";
     updatePageFabLabels();
+    if (shouldShow && wasHidden) {
+      playPageFabJelly("qt-jelly-in", 640);
+    }
   }
 
   if (window.self === window.top) {
@@ -4142,6 +4737,7 @@
         const rawX = Number.isNaN(parsedRawX) ? 0 : parsedRawX;
         const rawY = Number.isNaN(parsedRawY) ? 10 : parsedRawY;
         positionPageFab(rawX, rawY, true);
+        playPageFabJelly("qt-jelly-squish", 500);
         const finalX = parseFloat(pageFabWrap.style.left);
         const finalY = parseFloat(pageFabWrap.style.top);
         try {
@@ -4156,6 +4752,7 @@
         }
       } else {
         pageMenu.classList.remove("qt-open");
+        playPageFabJelly("qt-jelly-squish", 500);
         if (isPageTranslating) {
           stopPageTranslation();
         } else {
@@ -4168,6 +4765,7 @@
       e.stopPropagation();
       updatePageFabLabels();
       const willOpen = !pageMenu.classList.contains("qt-open");
+      if (willOpen) ensureHostOnTop(true, e);
       pageMenu.classList.toggle("qt-open", willOpen);
       pageFabWrap.classList.toggle("qt-docked-open", willOpen);
     });
@@ -4536,6 +5134,7 @@
     const cacheKey = `${targetLang}::${origText}`;
 
     const renderCard = (contentHtml) => {
+      ensureHostOnTop(true);
       hoverCard.innerHTML = `<div class="qt-hover-card-head"><span>🍋 ${escapeHtml(t.brandName)}</span><span>${escapeHtml(LANG_LABEL_MAP[targetLang] || targetLang)}</span></div>${contentHtml}`;
       hoverCard.style.display = "flex";
       const cardRect = hoverCard.getBoundingClientRect();
@@ -4707,6 +5306,7 @@
     const targetLang = settings.selectionTargetLang || SYSTEM_TARGET_LANG;
     const cacheKey = `${targetLang}::${word.toLowerCase()}`;
 
+    ensureHostOnTop(true);
     wordHighlightEl.style.left = `${rect.left - 2}px`;
     wordHighlightEl.style.top = `${rect.top - 1}px`;
     wordHighlightEl.style.width = `${rect.width + 4}px`;
